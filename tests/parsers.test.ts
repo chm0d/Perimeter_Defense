@@ -1,0 +1,39 @@
+import { describe, expect, test } from "vitest";
+import { parseBlueutilJson } from "../src/scanners/bluetooth";
+import { parseAirportOutput, parseNmcliOutput } from "../src/scanners/wifi";
+
+describe("wifi parser", () => {
+  test("parses airport output", () => {
+    const raw = `SSID BSSID             RSSI CHANNEL HT CC SECURITY (auth/unicast/group)\nOfficeWiFi 00:11:22:33:44:55 -49 149 Y US WPA2(PSK/AES/AES)\nGuest 66:77:88:99:AA:BB -72 1 Y US WPA2(PSK/AES/AES)`;
+    const parsed = parseAirportOutput(raw, 1_700_000_000_000);
+
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.id).toBe("00:11:22:33:44:55");
+    expect(parsed[0]?.band).toBe("5GHz");
+    expect(parsed[1]?.band).toBe("2.4GHz");
+  });
+
+  test("parses nmcli output", () => {
+    const raw = "Office|00:11:22:33:44:55|149|5745|78|WPA2\nGuest|66:77:88:99:AA:BB|1|2412|40|WPA2";
+    const parsed = parseNmcliOutput(raw, 1_700_000_000_000);
+
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.rssi).toBe(-61);
+    expect(parsed[1]?.band).toBe("2.4GHz");
+  });
+});
+
+describe("bluetooth parser", () => {
+  test("parses blueutil output", () => {
+    const raw = JSON.stringify([
+      { address: "aa-bb-cc-dd-ee-01", name: "Headphones", rssi: -51, connectable: 1 },
+      { address: "aa-bb-cc-dd-ee-02", name: "Keyboard", rssi: -63, connectable: 0 },
+    ]);
+
+    const parsed = parseBlueutilJson(raw, 1_700_000_000_000);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.id).toBe("AA:BB:CC:DD:EE:01");
+    expect(parsed[0]?.connectable).toBe(true);
+    expect(parsed[1]?.connectable).toBe(false);
+  });
+});

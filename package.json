@@ -1,0 +1,27 @@
+{
+  "name": "wifi-bluetooth-dashboard",
+  "version": "1.0.0",
+  "description": "Local real-time dashboard for nearby Wi-Fi and Bluetooth devices",
+  "private": true,
+  "scripts": {
+    "dev": "tsx src/server.ts",
+    "launch": "bash start.sh",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "update:oui-db": "node scripts/update-oui-db.mjs",
+    "install:macos-prereqs": "bash scripts/install-macos-prereqs.sh"
+  },
+  "dependencies": {
+    "express": "^5.1.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.3",
+    "@types/node": "^24.0.0",
+    "@types/ws": "^8.18.1",
+    "tsx": "^4.20.6",
+    "typescript": "^5.8.3",
+    "vitest": "^3.2.4"
+  }
+}

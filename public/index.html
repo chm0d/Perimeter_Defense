@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RadioScope</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="scanline"></div>
+    <main class="shell">
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="logo-mark">
+            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+              <circle cx="14" cy="14" r="13" stroke="currentColor" stroke-width="1" opacity="0.3"/>
+              <circle cx="14" cy="14" r="9" stroke="currentColor" stroke-width="1" opacity="0.5"/>
+              <circle cx="14" cy="14" r="5" stroke="currentColor" stroke-width="1" opacity="0.7"/>
+              <circle cx="14" cy="14" r="2" fill="currentColor"/>
+            </svg>
+          </div>
+          <div>
+            <h1>RadioScope</h1>
+            <p class="eyebrow">RF Environment Monitor</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="connection" id="connectionState">
+            <span class="pulse-dot"></span>
+            Connecting
+          </div>
+        </div>
+      </header>
+
+      <section class="cards" id="statsCards">
+        <article class="card">
+          <p class="card-label">Discovered</p>
+          <h2 id="statTotalSeen">0</h2>
+        </article>
+        <article class="card">
+          <p class="card-label">Active</p>
+          <h2 id="statActiveCount">0</h2>
+        </article>
+        <article class="card">
+          <p class="card-label">Peak Signal</p>
+          <h2 id="statStrongest" class="mono">-</h2>
+        </article>
+        <article class="card">
+          <p class="card-label">New (5m)</p>
+          <h2 id="statNew">0</h2>
+        </article>
+      </section>
+
+      <nav class="tab-bar">
+        <div class="tabs" role="tablist">
+          <button data-tab="all" class="tab active" type="button">All Devices</button>
+          <button data-tab="wifi" class="tab" type="button">Wi-Fi</button>
+          <button data-tab="bluetooth" class="tab" type="button">Bluetooth</button>
+          <button data-tab="proximity" class="tab" type="button">Proximity</button>
+          <button data-tab="radar" class="tab" type="button">Radar</button>
+        </div>
+      </nav>
+
+      <section class="controls" id="tableControls">
+        <label>
+          <span class="label-text">Search</span>
+          <input type="search" id="searchInput" placeholder="Filter by name, address, vendor..." />
+        </label>
+        <label>
+          <span class="label-text">Status</span>
+          <select id="statusFilter">
+            <option value="all">All</option>
+            <option value="active">Active</option>
+            <option value="stale">Stale</option>
+            <option value="lost">Lost</option>
+          </select>
+        </label>
+        <label>
+          <span class="label-text">Sort</span>
+          <select id="sortField">
+            <option value="lastSeen">Last seen</option>
+            <option value="rssi">Signal</option>
+            <option value="name">Name</option>
+            <option value="seenCount">Seen count</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="table-shell">
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Name</th>
+              <th>Address</th>
+              <th>Signal</th>
+              <th>Details</th>
+              <th>Status</th>
+              <th>Last Seen</th>
+              <th>Hits</th>
+            </tr>
+          </thead>
+          <tbody id="deviceRows"></tbody>
+        </table>
+        <div id="emptyState" class="empty hidden">No devices match current filters.</div>
+      </section>
+
+      <section class="proximity-shell hidden" id="proximityView">
+        <div class="proximity-list" id="proximityList"></div>
+      </section>
+
+      <section class="radar-shell hidden" id="radarView">
+        <div class="radar-wrap">
+          <canvas id="radarCanvas" width="560" height="560"></canvas>
+          <div class="radar-devices" id="radarDevices"></div>
+        </div>
+        <div class="radar-sidebar" id="radarSidebar"></div>
+      </section>
+
+      <footer class="footnote" id="scannerState"></footer>
+    </main>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
