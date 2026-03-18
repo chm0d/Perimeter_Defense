@@ -1,4 +1,4 @@
-export type Protocol = "wifi" | "bluetooth";
+export type Protocol = "wifi" | "bluetooth" | "network";
 export type DeviceStatus = "active" | "stale" | "lost";
 
 export interface ScanResult {

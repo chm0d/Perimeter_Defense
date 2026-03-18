@@ -1,3 +1,5 @@
+import type { Protocol } from "../types";
+
 export type DeviceCategory =
   | "Router/AP"
   | "Phone/Tablet"
@@ -70,7 +72,7 @@ const BT_COMPUTER_VENDORS = ["asus", "razer"];
 
 export function inferCategoryFromVendor(
   vendor?: string,
-  protocol?: "wifi" | "bluetooth",
+  protocol?: Protocol,
 ): DeviceCategory {
   if (!vendor) return "Unknown";
   const v = vendor.toLowerCase();
