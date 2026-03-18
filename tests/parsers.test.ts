@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { parseBlueutilJson } from "../src/scanners/bluetooth";
+import { parseArpOutput } from "../src/scanners/network";
 import { parseAirportOutput, parseCoreWlanJson, parseNmcliOutput } from "../src/scanners/wifi";
 
 describe("wifi parser", () => {
@@ -51,5 +52,34 @@ describe("bluetooth parser", () => {
     expect(parsed[0]?.id).toBe("AA:BB:CC:DD:EE:01");
     expect(parsed[0]?.connectable).toBe(true);
     expect(parsed[1]?.connectable).toBe(false);
+  });
+});
+
+describe("network parser", () => {
+  test("parses macOS arp -a output", () => {
+    const raw = [
+      "? (192.168.1.1) at aa:bb:cc:dd:ee:01 on en0 ifscope [ethernet]",
+      "? (192.168.1.42) at 10:22:33:44:55:66 on en0 ifscope [ethernet]",
+      "? (192.168.1.100) at (incomplete) on en0 ifscope [ethernet]",
+      "? (224.0.0.251) at 01:00:5e:00:00:fb on en0 ifscope permanent [ethernet]",
+    ].join("\n");
+
+    const parsed = parseArpOutput(raw, 1_700_000_000_000);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.protocol).toBe("network");
+    expect(parsed[0]?.id).toBe("AA:BB:CC:DD:EE:01");
+    expect(parsed[0]?.name).toBe("192.168.1.1");
+    expect(parsed[0]?.mac).toBe("AA:BB:CC:DD:EE:01");
+    expect(parsed[0]?.metadata?.ip).toBe("192.168.1.1");
+    expect(parsed[0]?.metadata?.interface).toBe("en0");
+  });
+
+  test("skips broadcast and zero MACs", () => {
+    const raw = [
+      "? (192.168.1.255) at ff:ff:ff:ff:ff:ff on en0 ifscope [ethernet]",
+      "? (192.168.1.50) at 00:00:00:00:00:00 on en0 ifscope [ethernet]",
+    ].join("\n");
+    const parsed = parseArpOutput(raw, 1_700_000_000_000);
+    expect(parsed).toHaveLength(0);
   });
 });
