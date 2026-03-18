@@ -6,6 +6,7 @@ import { config } from "./config";
 import { DeviceRegistry } from "./registry";
 import { scanBluetooth } from "./scanners/bluetooth";
 import { scanMock } from "./scanners/mock";
+import { scanNetwork } from "./scanners/network";
 import { scanWifi } from "./scanners/wifi";
 import type { DeltaPayload, ScannerState, SnapshotPayload } from "./types";
 
@@ -23,6 +24,7 @@ const registry = new DeviceRegistry({
 let scannerStates: ScannerState[] = [
   { protocol: "wifi", source: "boot", healthy: false, lastCount: 0 },
   { protocol: "bluetooth", source: "boot", healthy: false, lastCount: 0 },
+  { protocol: "network", source: "boot", healthy: false, lastCount: 0 },
 ];
 
 app.use(express.static(path.join(process.cwd(), "public")));
@@ -85,30 +87,31 @@ async function scanOnce(): Promise<void> {
   if (config.mockMode) {
     const wifi = scanMock("wifi", now);
     const bluetooth = scanMock("bluetooth", now);
+    const network = scanMock("network", now);
     scannerStates = [
       { protocol: "wifi", source: "mock", healthy: true, lastScanAt: now, lastCount: wifi.length },
-      {
-        protocol: "bluetooth",
-        source: "mock",
-        healthy: true,
-        lastScanAt: now,
-        lastCount: bluetooth.length,
-      },
+      { protocol: "bluetooth", source: "mock", healthy: true, lastScanAt: now, lastCount: bluetooth.length },
+      { protocol: "network", source: "mock", healthy: true, lastScanAt: now, lastCount: network.length },
     ];
 
-    const changed = [...registry.ingest(wifi, now), ...registry.ingest(bluetooth, now)];
+    const changed = [...registry.ingest(wifi, now), ...registry.ingest(bluetooth, now), ...registry.ingest(network, now)];
     const aged = registry.age(now);
     const removed = registry.prune(now);
     emitDelta([...new Set([...changed, ...aged])], removed, now);
     return;
   }
 
-  const [wifiResult, bluetoothResult] = await Promise.all([scanWifi(now), scanBluetooth(now)]);
-  scannerStates = [wifiResult.state, bluetoothResult.state];
+  const [wifiResult, bluetoothResult, networkResult] = await Promise.all([
+    scanWifi(now),
+    scanBluetooth(now, config.bleScanDurationMs),
+    scanNetwork(now),
+  ]);
+  scannerStates = [wifiResult.state, bluetoothResult.state, networkResult.state];
 
   const changed = [
     ...registry.ingest(wifiResult.devices, now),
     ...registry.ingest(bluetoothResult.devices, now),
+    ...registry.ingest(networkResult.devices, now),
   ];
   const aged = registry.age(now);
   const removed = registry.prune(now);
