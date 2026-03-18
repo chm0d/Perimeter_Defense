@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseBlueutilJson } from "../src/scanners/bluetooth";
+import { parseBleJson, parseBlueutilJson } from "../src/scanners/bluetooth";
 import { parseArpOutput } from "../src/scanners/network";
 import { parseAirportOutput, parseCoreWlanJson, parseNmcliOutput } from "../src/scanners/wifi";
 
@@ -52,6 +52,25 @@ describe("bluetooth parser", () => {
     expect(parsed[0]?.id).toBe("AA:BB:CC:DD:EE:01");
     expect(parsed[0]?.connectable).toBe(true);
     expect(parsed[1]?.connectable).toBe(false);
+  });
+});
+
+describe("BLE parser", () => {
+  test("parses ble-scan JSON output", () => {
+    const raw = JSON.stringify([
+      { id: "A1B2C3D4-E5F6-7890-ABCD-EF1234567890", name: "AirPods Pro", rssi: -45, connectable: true },
+      { id: "DEADBEEF-0000-1111-2222-333344445555", name: "", rssi: -78, connectable: false, manufacturerId: 76 },
+    ]);
+    const parsed = parseBleJson(raw, 1_700_000_000_000);
+    expect(parsed).toHaveLength(2);
+    expect(parsed[0]?.protocol).toBe("bluetooth");
+    expect(parsed[0]?.id).toBe("A1B2C3D4-E5F6-7890-ABCD-EF1234567890");
+    expect(parsed[0]?.name).toBe("AirPods Pro");
+    expect(parsed[0]?.rssi).toBe(-45);
+    expect(parsed[0]?.connectable).toBe(true);
+    expect(parsed[0]?.source).toBe("ble");
+    expect(parsed[1]?.name).toBe("BLE Device");
+    expect(parsed[1]?.metadata?.manufacturerId).toBe(76);
   });
 });
 

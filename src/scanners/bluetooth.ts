@@ -1,5 +1,22 @@
+import fs from "node:fs";
+import path from "node:path";
 import { commandExists, runCommand } from "../utils/command";
 import type { ScanResult, ScannerState } from "../types";
+
+const SCRIPTS_DIR = path.resolve(__dirname, "../../scripts");
+const BLE_SCANNER_PATH = path.join(SCRIPTS_DIR, "ble-scan");
+const BLE_SWIFT_SRC = path.join(SCRIPTS_DIR, "ble-scan.swift");
+
+async function ensureBleBinary(): Promise<boolean> {
+  if (fs.existsSync(BLE_SCANNER_PATH)) return true;
+  if (!fs.existsSync(BLE_SWIFT_SRC)) return false;
+  try {
+    await runCommand("swiftc", ["-O", "-framework", "CoreBluetooth", BLE_SWIFT_SRC, "-o", BLE_SCANNER_PATH], 60000);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function normalizeAddress(value: string): string {
   return value.trim().toUpperCase().replace(/-/g, ":");
@@ -193,19 +210,66 @@ function parseBluetoothCtlDevices(output: string, now = Date.now()): ScanResult[
   return items;
 }
 
+export function parseBleJson(output: string, now = Date.now()): ScanResult[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(output);
+  } catch {
+    return [];
+  }
+
+  if (!Array.isArray(parsed)) {
+    return [];
+  }
+
+  const items: ScanResult[] = [];
+  for (const entry of parsed) {
+    if (!entry || typeof entry !== "object") continue;
+    const e = entry as Record<string, unknown>;
+
+    const id = typeof e.id === "string" ? e.id : undefined;
+    if (!id) continue;
+
+    const name =
+      typeof e.name === "string" && e.name.trim().length > 0
+        ? e.name.trim()
+        : "BLE Device";
+
+    const metadata: Record<string, string | number | boolean | null> = {};
+    if (typeof e.manufacturerId === "number") metadata.manufacturerId = e.manufacturerId;
+    if (typeof e.txPower === "number") metadata.txPower = e.txPower;
+    if (Array.isArray(e.serviceUUIDs)) metadata.serviceUUIDs = (e.serviceUUIDs as string[]).join(",");
+
+    items.push({
+      protocol: "bluetooth",
+      id,
+      name,
+      rssi: parseNumberish(e.rssi),
+      connectable: typeof e.connectable === "boolean" ? e.connectable : undefined,
+      source: "ble",
+      metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
+      seenAt: now,
+    });
+  }
+
+  return items;
+}
+
 export async function scanBluetooth(
   now = Date.now(),
+  bleScanDurationMs = 8000,
 ): Promise<{ devices: ScanResult[]; state: ScannerState }> {
-  if (process.platform === "darwin") {
-    if (await commandExists("blueutil")) {
+  if (process.platform !== "darwin") {
+    // Linux path — bluetoothctl only
+    if (await commandExists("bluetoothctl")) {
       try {
-        const output = await runCommand("blueutil", ["--inquiry", "--format", "json"], 12000);
-        const devices = parseBlueutilJson(output, now);
+        const output = await runCommand("bluetoothctl", ["devices"], 10000);
+        const devices = parseBluetoothCtlDevices(output, now);
         return {
           devices,
           state: {
             protocol: "bluetooth",
-            source: "blueutil",
+            source: "bluetoothctl",
             healthy: true,
             lastScanAt: now,
             lastCount: devices.length,
@@ -216,7 +280,7 @@ export async function scanBluetooth(
           devices: [],
           state: {
             protocol: "bluetooth",
-            source: "blueutil",
+            source: "bluetoothctl",
             healthy: false,
             lastScanAt: now,
             lastError: (error as Error).message,
@@ -225,73 +289,66 @@ export async function scanBluetooth(
         };
       }
     }
-
-    try {
-      const output = await runCommand("system_profiler", ["SPBluetoothDataType", "-json"], 16000);
-      const devices = parseSystemProfilerJson(output, now);
-      return {
-        devices,
-        state: {
-          protocol: "bluetooth",
-          source: "system_profiler",
-          healthy: true,
-          lastScanAt: now,
-          lastCount: devices.length,
-        },
-      };
-    } catch (error) {
-      return {
-        devices: [],
-        state: {
-          protocol: "bluetooth",
-          source: "system_profiler",
-          healthy: false,
-          lastScanAt: now,
-          lastError: (error as Error).message,
-          lastCount: 0,
-        },
-      };
-    }
+    return {
+      devices: [],
+      state: {
+        protocol: "bluetooth",
+        source: "unsupported",
+        healthy: false,
+        lastScanAt: now,
+        lastError: "No supported Bluetooth scanner found",
+        lastCount: 0,
+      },
+    };
   }
 
-  if (await commandExists("bluetoothctl")) {
-    try {
-      const output = await runCommand("bluetoothctl", ["devices"], 10000);
-      const devices = parseBluetoothCtlDevices(output, now);
-      return {
-        devices,
-        state: {
-          protocol: "bluetooth",
-          source: "bluetoothctl",
-          healthy: true,
-          lastScanAt: now,
-          lastCount: devices.length,
-        },
-      };
-    } catch (error) {
-      return {
-        devices: [],
-        state: {
-          protocol: "bluetooth",
-          source: "bluetoothctl",
-          healthy: false,
-          lastScanAt: now,
-          lastError: (error as Error).message,
-          lastCount: 0,
-        },
-      };
-    }
-  }
+  // macOS: run all available sources in parallel, merge results
+  // Note: BLE devices use CoreBluetooth UUIDs while classic BT uses MAC addresses,
+  // so the same physical device may appear as separate entries from different sources.
+  const sources: Promise<{ devices: ScanResult[]; source: string }>[] = [];
+
+  // BLE scanner (CoreBluetooth) — compilation folded into the promise to avoid blocking other sources
+  const bleDurationSec = String(Math.round(bleScanDurationMs / 1000));
+  sources.push(
+    ensureBleBinary()
+      .then((ok) => {
+        if (!ok) return { devices: [] as ScanResult[], source: "ble" };
+        return runCommand(BLE_SCANNER_PATH, [bleDurationSec], bleScanDurationMs + 5000)
+          .then((output) => ({ devices: parseBleJson(output, now), source: "ble" }));
+      })
+      .catch(() => ({ devices: [] as ScanResult[], source: "ble" })),
+  );
+
+  // blueutil (classic Bluetooth inquiry)
+  sources.push(
+    commandExists("blueutil")
+      .then((exists) => {
+        if (!exists) return { devices: [] as ScanResult[], source: "blueutil" };
+        return runCommand("blueutil", ["--inquiry", "--format", "json"], 15000)
+          .then((output) => ({ devices: parseBlueutilJson(output, now), source: "blueutil" }));
+      })
+      .catch(() => ({ devices: [] as ScanResult[], source: "blueutil" })),
+  );
+
+  // system_profiler (paired/connected devices)
+  sources.push(
+    runCommand("system_profiler", ["SPBluetoothDataType", "-json"], 16000)
+      .then((output) => ({ devices: parseSystemProfilerJson(output, now), source: "system_profiler" }))
+      .catch(() => ({ devices: [], source: "system_profiler" })),
+  );
+
+  const results = await Promise.all(sources);
+  const allDevices = results.flatMap((r) => r.devices);
+  const activeSources = results.filter((r) => r.devices.length > 0).map((r) => r.source);
 
   return {
-    devices: [],
+    devices: allDevices,
     state: {
       protocol: "bluetooth",
-      source: "unsupported",
-      healthy: false,
+      source: activeSources.length > 0 ? activeSources.join("+") : "none",
+      healthy: allDevices.length > 0 || sources.length > 0,
       lastScanAt: now,
-      lastError: "No supported Bluetooth scanner found",
-      lastCount: 0,
+      lastCount: allDevices.length,
     },
   };
 }
