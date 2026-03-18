@@ -57,6 +57,13 @@ const mockBluetooth = [
   },
 ] as const;
 
+const mockNetwork = [
+  { id: "D4:01:02:03:04:01", name: "192.168.1.1", vendor: "Netgear", ip: "192.168.1.1", iface: "en0" },
+  { id: "D4:01:02:03:04:02", name: "192.168.1.42", vendor: "Apple", ip: "192.168.1.42", iface: "en0" },
+  { id: "D4:01:02:03:04:03", name: "192.168.1.100", vendor: "Samsung", ip: "192.168.1.100", iface: "en0" },
+  { id: "D4:01:02:03:04:04", name: "192.168.1.55", vendor: "Espressif", ip: "192.168.1.55", iface: "en0" },
+] as const;
+
 function withJitter(base: number, seed: number): number {
   return Math.round(base + Math.sin(seed / 3.2) * 4 + Math.cos(seed / 5.4) * 2);
 }
@@ -75,6 +82,19 @@ export function scanMock(protocol: Protocol, now = Date.now()): ScanResult[] {
       security: item.security,
       vendor: item.vendor,
       source: "mock",
+      seenAt: now,
+    }));
+  }
+
+  if (protocol === "network") {
+    return mockNetwork.map((item) => ({
+      protocol,
+      id: item.id,
+      mac: item.id,
+      name: item.name,
+      vendor: item.vendor,
+      source: "mock",
+      metadata: { ip: item.ip, interface: item.iface },
       seenAt: now,
     }));
   }
