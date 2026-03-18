@@ -36,6 +36,9 @@ function bandFromChannel(channel: string): string | undefined {
   if (first >= 32 && first <= 177) {
     return "5GHz";
   }
+  if (first >= 178) {
+    return "6GHz";
+  }
   return undefined;
 }
 

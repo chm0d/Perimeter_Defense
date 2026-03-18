@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { parseBlueutilJson } from "../src/scanners/bluetooth";
-import { parseAirportOutput, parseNmcliOutput } from "../src/scanners/wifi";
+import { parseAirportOutput, parseCoreWlanJson, parseNmcliOutput } from "../src/scanners/wifi";
 
 describe("wifi parser", () => {
   test("parses airport output", () => {
@@ -11,6 +11,22 @@ describe("wifi parser", () => {
     expect(parsed[0]?.id).toBe("00:11:22:33:44:55");
     expect(parsed[0]?.band).toBe("5GHz");
     expect(parsed[1]?.band).toBe("2.4GHz");
+  });
+
+  test("parseCoreWlanJson handles 6GHz band", () => {
+    const input = JSON.stringify([
+      { ssid: "WiFi6E", bssid: "00:11:22:33:44:66", rssi: -55, channel: 37, band: "6GHz", security: "WPA3" },
+    ]);
+    const parsed = parseCoreWlanJson(input, 1_700_000_000_000);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.band).toBe("6GHz");
+  });
+
+  test("airport parser assigns 6GHz band for high channels", () => {
+    const raw = `WiFi6E 00:11:22:33:44:66 -55 197 Y US WPA3(SAE/AES/AES)`;
+    const parsed = parseAirportOutput(raw, 1_700_000_000_000);
+    expect(parsed).toHaveLength(1);
+    expect(parsed[0]?.band).toBe("6GHz");
   });
 
   test("parses nmcli output", () => {
