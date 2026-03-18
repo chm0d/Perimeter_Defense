@@ -63,6 +63,29 @@ describe("device registry", () => {
     expect(registry.getSnapshot()[0]?.status).toBe("lost");
   });
 
+  test("ingests network protocol devices", () => {
+    const registry = makeRegistry();
+    registry.ingest(
+      [
+        {
+          protocol: "network",
+          id: "AA:BB:CC:DD:EE:FF",
+          name: "192.168.1.1",
+          mac: "AA:BB:CC:DD:EE:FF",
+          metadata: { ip: "192.168.1.1", interface: "en0" },
+          seenAt: 1000,
+        },
+      ],
+      1000,
+    );
+
+    const snapshot = registry.getSnapshot();
+    expect(snapshot).toHaveLength(1);
+    expect(snapshot[0]?.protocol).toBe("network");
+    expect(snapshot[0]?.name).toBe("192.168.1.1");
+    expect(snapshot[0]?.metadata?.ip).toBe("192.168.1.1");
+  });
+
   test("smooths RSSI with rolling average", () => {
     const registry = makeRegistry();
     registry.ingest(
