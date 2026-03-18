@@ -51,6 +51,9 @@ function detailLabel(device) {
   if (device.protocol === "wifi") {
     return [device.channel ? `Ch ${device.channel}` : "", device.band, device.security, device.vendor].filter(Boolean).join(" / ") || "-";
   }
+  if (device.protocol === "network") {
+    return [device.metadata?.ip, device.metadata?.interface, device.vendor].filter(Boolean).join(" / ") || "-";
+  }
   return [device.vendor, device.deviceType, typeof device.connectable === "boolean" ? (device.connectable ? "Connectable" : "Passive") : ""].filter(Boolean).join(" / ") || "-";
 }
 
@@ -98,8 +101,9 @@ function createRow(device) {
 function patchRow(tr, device) {
   if (tr.dataset.updatedAt === String(device.updatedAt)) return;
   const c = tr.children;
-  const pClass = device.protocol === "wifi" ? "wifi" : "bt";
-  c[0].innerHTML = `<span class="proto-badge ${pClass}"><span class="proto-dot"></span>${device.protocol === "wifi" ? "WiFi" : "BT"}</span>`;
+  const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt";
+  const protoLabel = device.protocol === "wifi" ? "WiFi" : device.protocol === "network" ? "NET" : "BT";
+  c[0].innerHTML = `<span class="proto-badge ${pClass}"><span class="proto-dot"></span>${protoLabel}</span>`;
   c[1].textContent = device.name || "Unnamed";
   c[2].className = "cell-dim";
   c[2].textContent = device.mac || device.id;
@@ -280,7 +284,7 @@ function renderProximity() {
   for (const device of active) {
     const dist = rssiToDistance(device.rssiAvg ?? device.rssi);
     const rssi = device.rssiAvg ?? device.rssi;
-    const pClass = device.protocol === "wifi" ? "wifi" : "bt";
+    const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt";
     const icon = CATEGORY_ICONS[device.deviceType] || CATEGORY_ICONS.Unknown;
     const barPct = Math.max(5, Math.min(100, ((rssi + 100) / 80) * 100));
 
@@ -326,7 +330,7 @@ function renderRadar() {
     let dot = existingDots.get(device.key);
     if (!dot) {
       dot = document.createElement("div");
-      dot.className = `radar-dot ${device.protocol === "wifi" ? "wifi" : "bt"}`;
+      dot.className = `radar-dot ${device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt"}`;
       dot.dataset.key = device.key;
       dot.innerHTML = '<span class="radar-tooltip"></span>';
       radarDevices.appendChild(dot);
@@ -342,7 +346,7 @@ function renderRadar() {
   radarSidebar.innerHTML = "";
   for (const device of active) {
     const dist = rssiToDistance(device.rssiAvg ?? device.rssi);
-    const pClass = device.protocol === "wifi" ? "wifi" : "bt";
+    const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt";
     const div = document.createElement("div");
     div.className = "rsb-item";
     div.innerHTML = `<span class="rsb-dot ${pClass}"></span><span class="rsb-name">${escapeHtml(device.name || "Unnamed")}</span><span class="rsb-dist">${escapeHtml(distanceLabel(dist))}</span>`;

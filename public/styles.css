@@ -313,6 +313,7 @@ tbody tr:hover { background: var(--surface-2); }
 
 .proto-badge.wifi .proto-dot { background: var(--green); box-shadow: 0 0 4px var(--green-glow); }
 .proto-badge.bt .proto-dot { background: var(--violet); box-shadow: 0 0 4px var(--violet-dim); }
+.proto-badge.net .proto-dot { background: var(--blue); box-shadow: 0 0 4px var(--blue-dim); }
 
 .signal-bar {
   display: flex;
@@ -419,6 +420,7 @@ tbody tr:hover { background: var(--surface-2); }
 
 .prox-icon.wifi { background: var(--green); }
 .prox-icon.bt { background: var(--violet); }
+.prox-icon.net { background: var(--blue); }
 
 .prox-info { min-width: 0; }
 
@@ -474,6 +476,7 @@ tbody tr:hover { background: var(--surface-2); }
 
 .prox-bar.wifi { background: var(--green); }
 .prox-bar.bt { background: var(--violet); }
+.prox-bar.net { background: var(--blue); }
 
 .prox-empty {
   text-align: center;
@@ -537,6 +540,11 @@ tbody tr:hover { background: var(--surface-2); }
   box-shadow: 0 0 8px var(--violet-dim), 0 0 2px var(--violet);
 }
 
+.radar-dot.net {
+  background: var(--blue);
+  box-shadow: 0 0 8px var(--blue-dim), 0 0 2px var(--blue);
+}
+
 .radar-dot:hover {
   z-index: 10;
   transform: translate(-50%, -50%) scale(1.8);
@@ -593,6 +601,7 @@ tbody tr:hover { background: var(--surface-2); }
 
 .rsb-dot.wifi { background: var(--green); box-shadow: 0 0 4px var(--green-glow); }
 .rsb-dot.bt { background: var(--violet); box-shadow: 0 0 4px var(--violet-dim); }
+.rsb-dot.net { background: var(--blue); box-shadow: 0 0 4px var(--blue-dim); }
 
 .rsb-name {
   flex: 1;
