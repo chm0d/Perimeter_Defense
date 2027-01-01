@@ -4,7 +4,7 @@
   "description": "Local real-time dashboard for nearby Wi-Fi and Bluetooth devices",
   "private": true,
   "scripts": {
-    "dev": "tsx src/server.ts",
+    "dev": "node --import tsx src/server.ts",
     "launch": "bash start.sh",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",

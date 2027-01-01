@@ -38,12 +38,29 @@ export interface ScannerState {
   lastCount: number;
 }
 
+export interface SecurityAlert {
+  id: string;
+  kind: "router-changed" | "router-setting" | "weaker-wifi" | "unfamiliar-ap" | "new-device";
+  severity: "high" | "medium" | "notice";
+  title: string;
+  detail: string;
+  firstSeen: number;
+  lastSeen: number;
+}
+
+export interface SecurityStatus {
+  /** Set while the monitor is still learning what is normal on this network. */
+  learningUntil?: number;
+  alerts: SecurityAlert[];
+}
+
 export interface SnapshotPayload {
   type: "snapshot";
   generatedAt: number;
   devices: TrackedDevice[];
   stats: DashboardStats;
   scanners: ScannerState[];
+  security: SecurityStatus;
 }
 
 export interface DeltaPayload {
@@ -53,6 +70,7 @@ export interface DeltaPayload {
   removedKeys: string[];
   stats: DashboardStats;
   scanners: ScannerState[];
+  security: SecurityStatus;
 }
 
 export interface DashboardStats {
@@ -63,4 +81,98 @@ export interface DashboardStats {
   strongestWifiRssi?: number;
   strongestBluetoothRssi?: number;
   newLast5Min: number;
+}
+
+export interface RouterNode {
+  mac: string;
+  name: string;
+  model: string;
+  ip: string;
+  online: boolean;
+  firmware: string;
+  updateAvailable: boolean;
+  radios: { label: string; bssid: string }[];
+  /** Signal of its wireless link to the main router. */
+  uplinkRssi?: number;
+}
+
+export interface RouterClient {
+  mac: string;
+  name: string;
+  ip: string;
+  connection: string;
+  rssi?: number;
+  /** Link speeds as seen by the client. */
+  downMbps?: number;
+  upMbps?: number;
+  /** The mesh unit it is connected to. */
+  node?: string;
+  guest: boolean;
+}
+
+export interface RouterNetwork {
+  ssid: string;
+  band: string;
+  security: string;
+  guest: boolean;
+}
+
+export interface RouterStatus {
+  generatedAt: number;
+  model: string;
+  firmware: string;
+  uptimeSeconds?: number;
+  cpuPercent?: number;
+  memoryPercent?: number;
+  internet: { connected?: boolean; receivedBytes?: number; sentBytes?: number; downBps?: number; upBps?: number };
+  networks: RouterNetwork[];
+  nodes: RouterNode[];
+  clients: RouterClient[];
+  /** Parts the router did not provide in a form we understand. */
+  unavailable: string[];
+}
+
+export interface RouterPort {
+  name: string;
+  /** Undefined if the router reported something we do not know. */
+  connected?: boolean;
+  mbps?: number;
+}
+
+export interface RouterRisk {
+  id: string;
+  severity: SecurityAlert["severity"];
+  title: string;
+  detail: string;
+}
+
+export interface RouterSetting {
+  id: string;
+  label: string;
+  value: string;
+  known: boolean;
+  risks: RouterRisk[];
+}
+
+export interface Transferred {
+  downBytes: number;
+  upBytes: number;
+}
+
+/** Figures that change slowly or are costly for the router to collect. */
+export interface RouterDetails {
+  generatedAt: number;
+  temperatureC?: number;
+  ports: RouterPort[];
+  settings: RouterSetting[];
+  /** Devices that often had to rejoin the main router's Wi-Fi in the last 24 hours. */
+  reconnecting: { mac: string; name: string; count: number; lastAt: string }[];
+  /** The last 24 hours, collected by the router's Traffic Analyzer if that is on. */
+  usage: {
+    enabled?: boolean;
+    total?: Transferred;
+    devices: ({ mac: string; name: string } & Transferred)[];
+    apps: ({ name: string } & Transferred)[];
+  };
+  unavailable: string[];
 }

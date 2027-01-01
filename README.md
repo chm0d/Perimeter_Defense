@@ -7,28 +7,69 @@ Local real-time dashboard for nearby Wi-Fi and Bluetooth devices with fast UI up
 - Backend: Node.js + TypeScript + Express + WebSocket
 - Frontend: static HTML/CSS/JS with incremental row updates
 - Scanners:
-  - Wi-Fi: `airport` (macOS), `nmcli` (Linux)
-  - Bluetooth: `blueutil` or `system_profiler` (macOS), `bluetoothctl` (Linux)
+  - Wi-Fi: CoreWLAN Swift helper, falling back to `airport` (macOS); `nmcli` (Linux)
+  - Bluetooth: CoreBluetooth Swift helper, `blueutil` and `system_profiler`, merged (macOS); `bluetoothctl` (Linux)
+  - Network: a regular sweep of your own subnet, read back from the ARP table (`arp -a`), with names from Bonjour
   - Mock mode for hardware-free dev
 
 ## Run
 
 ```bash
-npm install
-npm run dev
+./radioscope start     # start in the background
+./radioscope stop      # stop it
+./radioscope status    # is it running, and where?
 ```
 
-Open `http://localhost:4020`.
+Also available: `restart` and `logs`. The first start installs dependencies, and on macOS compiles the scanners (needs the Xcode command line tools) and asks for Location access.
+
+Open `http://localhost:4020`, or from another device on your network, the LAN address that `start` prints. The dashboard keeps running after you close the terminal, until you stop it or restart the computer.
+
+For development, `npm install` and then `npm run dev` runs it in the foreground.
 
 ## Environment
 
+- `HOST` default: `0.0.0.0` (anyone on your network can open the dashboard, without a login). `127.0.0.1` restricts it to this computer
 - `PORT` default: `4020`
-- `SCAN_INTERVAL_MS` default: `3000`
-- `STALE_AFTER_MS` default: `15000`
-- `LOST_AFTER_MS` default: `45000`
-- `PRUNE_LOST_AFTER_MS` default: `600000`
+- `SCAN_INTERVAL_MS` default: `3000` (pause between the end of a scan and the next one, per scanner)
+- `BLE_SCAN_DURATION_MS` default: `8000`
+- `DISCOVERY_INTERVAL_MS` default: `60000` (pause between network sweeps)
+- `DISCOVERY=0` turns the sweeps off. They send one small packet to every address, which a workplace network may flag as scanning
+- `STALE_AFTER_MS` default: `30000`
+- `LOST_AFTER_MS` default: `120000`
+- `PRUNE_LOST_AFTER_MS` default: `1800000`
 - `RSSI_WINDOW_SIZE` default: `5`
 - `MOCK_MODE=1` enables synthetic nearby devices
+
+## ASUS router statistics
+
+```bash
+./radioscope router-login    # connect; asks for the router's admin password
+./radioscope router-forget   # remove the connection and the saved password
+./radioscope router-share    # print a one-time link that lets another device see the tab
+./radioscope router-unshare  # limit it to this computer again
+```
+
+The Router tab then shows internet traffic, router load, internet use per device and app, connection health, security settings, mesh units, networks and connected devices. It is only available on the Mac running the dashboard, and on devices you allow with `router-share`. Those remember the permission in their browser for a year. The dashboard uses plain HTTP, so only share on a network you trust.
+
+- It only reads data, through the same interface as the ASUS app. That interface is not documented by ASUS and varies by firmware.
+- The password is stored in the macOS Keychain and sent over HTTPS, and only if the router's certificate is still the one seen at login.
+- Use per device and app comes from the router's Traffic Analyzer, if you have turned that on (it shares data with Trend Micro). Use, health and security settings are refreshed every five minutes.
+- Connection health lists devices that rejoined the main router's Wi-Fi 10 or more times in the last 24 hours. The log of other mesh units is not included.
+- It is signed in only while the Router tab is open, and for a minute after. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
+
+## Security alerts
+
+The Security tab flags:
+
+- **High:** your router's hardware address changed (possible traffic interception), or a known Wi-Fi name is broadcast with weaker security (possible fake hotspot)
+- **Medium:** an unfamiliar access point uses the name of a known secured network
+- **Notice:** a device never seen before joined your network
+
+For the first 10 minutes on a network, everything present is accepted as normal (`SECURITY_LEARNING_MS`). Alerts stay until you mark them as expected, which only works on the computer running the dashboard. What it has learned is kept in `data/security.json` (`SECURITY_FILE`); delete that file to start over.
+
+These are hints, not proof, and no alerts does not mean the network is safe. It does not inspect traffic, and cannot tell whether something already present during learning is malicious.
+
+Risky router settings are flagged too: firewall off, remote administration, port forwards, DMZ, SSH from the internet, Telnet, VPN servers, UPnP and WPS. They are only checked while the Router tab is open, disappear once switched off, and are shown only to devices that may see the Router tab.
 
 ## Validate
 
@@ -57,5 +98,10 @@ This writes `data/oui.tsv`. You can also set a custom path with `OUI_DB_PATH=/pa
 
 - Browser-only discovery is not used; scanning is done via local OS tools.
 - Discovery quality depends on platform permissions and hardware support.
-- Bluetooth nearby discovery on macOS is most accurate with `blueutil`; `system_profiler` fallback can be less complete.
+- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `./radioscope start` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
+- A device using both classic Bluetooth and BLE can appear twice, because macOS gives BLE devices random IDs instead of addresses.
+- If the Network tab is empty on macOS, check which Node you use (`./radioscope` picks a working one automatically): Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
+- Network discovery covers private IPv4 networks this computer is directly on (only the surrounding /24 if larger than a /22). It cannot see guest networks, other VLANs, or devices that are asleep or isolated by the router. Devices can stay listed for some minutes after they leave.
+- Distances are rough estimates from signal strength. Radar angles are arbitrary.
+- 6GHz channel numbers overlap with other bands. The band is exact when the scanner reports it or the frequency, and a best guess otherwise.
 - Vendor names are derived from scanner output when available, or from `data/oui.tsv` by MAC OUI prefix.

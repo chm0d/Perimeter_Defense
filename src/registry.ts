@@ -33,28 +33,59 @@ function nextStatus(lastSeen: number, now: number, staleAfterMs: number, lostAft
   return "active";
 }
 
+const PLACEHOLDER_NAMES = new Set(["BLE Device", "Unknown BLE Device", "Bluetooth Device", "<hidden>"]);
+
+/** Prefers the newer name unless it is only a stand-in for "no name". */
+function pickName(next: string, previous: string): string {
+  return !next || PLACEHOLDER_NAMES.has(next) ? previous || next : next;
+}
+
+/** Scanners report 0 or 127 when they could not measure the signal. */
+function validRssi(rssi: number | undefined): number | undefined {
+  return typeof rssi === "number" && rssi < 0 ? rssi : undefined;
+}
+
+/** BLE UUIDs and composite Wi-Fi ids are not MACs, so they must not reach the vendor lookup. */
+function macOf(record: ScanResult): string | undefined {
+  if (record.mac) return record.mac;
+  return /^[0-9A-F]{2}(?:[:-][0-9A-F]{2}){5}$/i.test(record.id.trim()) ? record.id : undefined;
+}
+
+function knownType(type: string | undefined): string | undefined {
+  return type === "Unknown" ? undefined : type;
+}
+
+/** Overlays the defined fields of `winner` on `base`. */
+function mergeRecords(base: ScanResult, winner: ScanResult): ScanResult {
+  const defined = Object.fromEntries(Object.entries(winner).filter(([, value]) => value !== undefined));
+  return {
+    ...base,
+    ...defined,
+    name: pickName(winner.name, base.name),
+    metadata: base.metadata || winner.metadata ? { ...base.metadata, ...winner.metadata } : undefined,
+  };
+}
+
 function dedupeBatch(results: ScanResult[]): ScanResult[] {
   const deduped = new Map<string, ScanResult>();
   for (const result of results) {
     if (!result.id) {
       continue;
     }
-    const key = buildKey(result.protocol, result.id);
+    const record: ScanResult = {
+      ...result,
+      id: normalizeId(result.id),
+      mac: result.mac ? normalizeId(result.mac) : undefined,
+      rssi: validRssi(result.rssi),
+    };
+    const key = buildKey(record.protocol, record.id);
     const previous = deduped.get(key);
     if (!previous) {
-      deduped.set(key, { ...result, id: normalizeId(result.id), mac: result.mac ? normalizeId(result.mac) : undefined });
-      continue;
-    }
-
-    const previousRssi = previous.rssi ?? -999;
-    const currentRssi = result.rssi ?? -999;
-    if (currentRssi > previousRssi) {
-      deduped.set(key, {
-        ...previous,
-        ...result,
-        id: normalizeId(result.id),
-        mac: result.mac ? normalizeId(result.mac) : previous.mac,
-      });
+      deduped.set(key, record);
+    } else if ((record.rssi ?? -999) > (previous.rssi ?? -999)) {
+      deduped.set(key, mergeRecords(previous, record));
+    } else {
+      deduped.set(key, mergeRecords(record, previous));
     }
   }
   return [...deduped.values()];
@@ -77,7 +108,7 @@ export class DeviceRegistry {
       const existing = this.devices.get(key);
       if (!existing) {
         const history = typeof record.rssi === "number" ? [record.rssi] : [];
-        const inferredVendor = lookupVendorByMac(record.mac ?? record.id);
+        const inferredVendor = lookupVendorByMac(macOf(record));
         const tracked: TrackedDevice = {
           ...record,
           key,
@@ -99,15 +130,16 @@ export class DeviceRegistry {
 
       const tracked = existing.tracked;
       const wasStatus = tracked.status;
-      tracked.name = record.name || tracked.name;
+      tracked.name = pickName(record.name, tracked.name);
       tracked.mac = record.mac ? normalizeId(record.mac) : tracked.mac;
       tracked.rssi = record.rssi ?? tracked.rssi;
       tracked.channel = record.channel ?? tracked.channel;
       tracked.frequencyMhz = record.frequencyMhz ?? tracked.frequencyMhz;
       tracked.band = record.band ?? tracked.band;
       tracked.security = record.security ?? tracked.security;
-      tracked.vendor = record.vendor ?? tracked.vendor ?? lookupVendorByMac(record.mac ?? tracked.mac ?? record.id);
-      tracked.deviceType = record.deviceType ?? tracked.deviceType ?? inferCategoryFromVendor(tracked.vendor, tracked.protocol);
+      tracked.vendor = record.vendor ?? tracked.vendor ?? lookupVendorByMac(macOf(tracked));
+      tracked.deviceType =
+        knownType(record.deviceType) ?? knownType(tracked.deviceType) ?? inferCategoryFromVendor(tracked.vendor, tracked.protocol);
       tracked.connectable = record.connectable ?? tracked.connectable;
       tracked.source = record.source ?? tracked.source;
       tracked.metadata = record.metadata ?? tracked.metadata;

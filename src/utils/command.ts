@@ -25,9 +25,13 @@ export function runCommand(
   });
 }
 
+const knownCommands = new Set<string>();
+
 export async function commandExists(command: string): Promise<boolean> {
+  if (knownCommands.has(command)) return true;
   try {
     await runCommand("which", [command], 2500);
+    knownCommands.add(command);
     return true;
   } catch {
     return false;

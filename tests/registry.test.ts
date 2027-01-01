@@ -1,5 +1,19 @@
-import { describe, expect, test } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, test } from "vitest";
 import { DeviceRegistry } from "../src/registry";
+import type { ScanResult } from "../src/types";
+import { resetVendorCacheForTests } from "../src/utils/vendor";
+
+afterEach(() => {
+  delete process.env.OUI_DB_PATH;
+  resetVendorCacheForTests();
+});
+
+function bt(fields: Partial<ScanResult>): ScanResult {
+  return { protocol: "bluetooth", id: "A0:BB:CC:00:00:01", name: "Device", seenAt: 1, ...fields };
+}
 
 function makeRegistry() {
   return new DeviceRegistry({
@@ -127,5 +141,42 @@ describe("device registry", () => {
 
     const snapshot = registry.getSnapshot()[0];
     expect(snapshot?.rssiAvg).toBe(-50);
+  });
+
+  test("does not derive a vendor from a BLE UUID", () => {
+    const dbPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "oui-db-")), "oui.tsv");
+    fs.writeFileSync(dbPath, "A1B2C3\tWrong Vendor\n", "utf8");
+    process.env.OUI_DB_PATH = dbPath;
+    resetVendorCacheForTests();
+    const registry = makeRegistry();
+    registry.ingest([bt({ id: "A1B2C3D4-E5F6-7890-ABCD-EF1234567890" })], 1);
+    registry.ingest([bt({ id: "A1B2C3D4-E5F6-7890-ABCD-EF1234567890" })], 2);
+    expect(registry.getSnapshot()[0]?.vendor).toBeUndefined();
+  });
+
+  test("a placeholder name does not replace a known name", () => {
+    const registry = makeRegistry();
+    registry.ingest([bt({ name: "AirPods Pro" })], 1);
+    registry.ingest([bt({ name: "BLE Device" })], 2);
+    expect(registry.getSnapshot()[0]?.name).toBe("AirPods Pro");
+  });
+
+  test("merges fields when two sources report one device", () => {
+    const registry = makeRegistry();
+    registry.ingest(
+      [
+        bt({ name: "Mouse", deviceType: "Mouse", metadata: { a: 1 } }),
+        bt({ name: "Unknown BLE Device", rssi: -40, deviceType: undefined, metadata: { b: 2 } }),
+      ],
+      1,
+    );
+    expect(registry.getSnapshot()[0]).toMatchObject({ name: "Mouse", deviceType: "Mouse", rssi: -40, metadata: { a: 1, b: 2 } });
+  });
+
+  test.each([127, 0])("ignores the invalid RSSI reading %s", (rssi) => {
+    const registry = makeRegistry();
+    registry.ingest([bt({ rssi: -60 })], 1);
+    registry.ingest([bt({ rssi })], 2);
+    expect(registry.getSnapshot()[0]).toMatchObject({ rssi: -60, rssiAvg: -60 });
   });
 });

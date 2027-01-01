@@ -19,7 +19,7 @@ const SPECIFIC_RULES: Rule[] = [
 ];
 
 const ROUTER_KEYWORDS = [
-  "cisco", "ubiquiti", "aruba", "netgear", "tp-link", "linksys", "mikrotik",
+  "cisco", "ubiquiti", "aruba", "netgear", "tp-link", "linksys", "mikrotik", "mikrotikls", "routerboard",
   "ruckus", "juniper", "meraki", "zyxel", "d-link", "fortinet", "sonicwall",
   "compal", "sercomm", "arcadyan", "sagemcom", "technicolor", "arris", "calix",
   "draytek", "buffalo", "actiontec", "zhone", "cambium",
@@ -67,8 +67,22 @@ const GENERAL_RULES: { keywords: string[]; category: DeviceCategory }[] = [
 ];
 
 // Vendors that should map differently based on protocol
-const WIFI_ROUTER_VENDORS = ["asus", "huawei", "zte"];
-const BT_COMPUTER_VENDORS = ["asus", "razer"];
+const WIFI_ROUTER_VENDORS = ["asus", "asustek", "huawei", "zte"];
+const BT_AMBIGUOUS_VENDORS = ["apple"];
+const BT_COMPUTER_VENDORS = ["asus", "asustek", "razer"];
+
+const patterns = new Map<string[], RegExp>();
+
+/** Whole-word match, so "ring" does not match "Engineering". */
+function matchesAny(vendor: string, keywords: string[]): boolean {
+  let pattern = patterns.get(keywords);
+  if (!pattern) {
+    // Keywords contain no regex special characters
+    pattern = new RegExp(`(?<![a-z0-9])(?:${keywords.join("|")})(?![a-z0-9])`);
+    patterns.set(keywords, pattern);
+  }
+  return pattern.test(vendor);
+}
 
 export function inferCategoryFromVendor(
   vendor?: string,
@@ -79,20 +93,23 @@ export function inferCategoryFromVendor(
 
   // Check specific multi-word rules first
   for (const rule of SPECIFIC_RULES) {
-    if (rule.keywords.some((kw) => v.includes(kw))) return rule.category;
+    if (matchesAny(v, rule.keywords)) return rule.category;
   }
 
   // Protocol-aware disambiguation
-  if (protocol === "wifi" && WIFI_ROUTER_VENDORS.some((kw) => v.includes(kw))) {
+  if (protocol === "wifi" && matchesAny(v, WIFI_ROUTER_VENDORS)) {
     return "Router/AP";
   }
-  if (protocol === "bluetooth" && BT_COMPUTER_VENDORS.some((kw) => v.includes(kw))) {
+  if (protocol === "bluetooth" && matchesAny(v, BT_COMPUTER_VENDORS)) {
     return "Computer";
   }
 
+  // Apple's Bluetooth devices range from AirPods to Macs, so the vendor alone says nothing
+  if (protocol === "bluetooth" && matchesAny(v, BT_AMBIGUOUS_VENDORS)) return "Unknown";
+
   // General keyword matching (order matters — more specific categories first)
   for (const rule of GENERAL_RULES) {
-    if (rule.keywords.some((kw) => v.includes(kw))) return rule.category;
+    if (matchesAny(v, rule.keywords)) return rule.category;
   }
 
   return "Unknown";

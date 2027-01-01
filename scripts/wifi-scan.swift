@@ -2,21 +2,19 @@ import Foundation
 import CoreWLAN
 import CoreLocation
 
-class LocationDelegate: NSObject, CLLocationManagerDelegate {
-    let semaphore = DispatchSemaphore(value: 0)
-    func locationManager(_ manager: CLLocationManager, didChangeAuthorization status: CLAuthorizationStatus) {
-        semaphore.signal()
+// macOS hides SSIDs and BSSIDs unless Location access is granted. Asking is slow, so it
+// only happens with --request-location (used by start.sh), never during regular scans.
+if CommandLine.arguments.contains("--request-location") {
+    let manager = CLLocationManager()
+    if manager.authorizationStatus == .notDetermined {
+        manager.requestAlwaysAuthorization()
+        let deadline = Date().addingTimeInterval(45)
+        while manager.authorizationStatus == .notDetermined && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        }
     }
-}
-
-let locationManager = CLLocationManager()
-let locationDelegate = LocationDelegate()
-locationManager.delegate = locationDelegate
-
-// Request location access (needed for SSID/BSSID visibility)
-if CLLocationManager.authorizationStatus() == .notDetermined {
-    locationManager.requestAlwaysAuthorization()
-    _ = locationDelegate.semaphore.wait(timeout: .now() + 2)
+    print(manager.authorizationStatus == .authorizedAlways ? "authorized" : "not authorized")
+    exit(0)
 }
 
 let client = CWWiFiClient.shared()

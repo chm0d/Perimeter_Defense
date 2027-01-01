@@ -1,22 +1,12 @@
-import fs from "node:fs";
 import path from "node:path";
+import { vendorFromCompanyId } from "../utils/bleVendor";
 import { commandExists, runCommand } from "../utils/command";
+import { ensureSwiftBinary } from "../utils/swift";
 import type { ScanResult, ScannerState } from "../types";
 
 const SCRIPTS_DIR = path.resolve(__dirname, "../../scripts");
 const BLE_SCANNER_PATH = path.join(SCRIPTS_DIR, "ble-scan");
 const BLE_SWIFT_SRC = path.join(SCRIPTS_DIR, "ble-scan.swift");
-
-async function ensureBleBinary(): Promise<boolean> {
-  if (fs.existsSync(BLE_SCANNER_PATH)) return true;
-  if (!fs.existsSync(BLE_SWIFT_SRC)) return false;
-  try {
-    await runCommand("swiftc", ["-O", "-framework", "CoreBluetooth", BLE_SWIFT_SRC, "-o", BLE_SCANNER_PATH], 60000);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function normalizeAddress(value: string): string {
   return value.trim().toUpperCase().replace(/-/g, ":");
@@ -98,7 +88,8 @@ function collectProfilerDevices(node: unknown, out: Record<string, unknown>[]): 
     return;
   }
 
-  const obj = node as Record<string, unknown>;
+  // Paired devices that are not connected may be nowhere nearby
+  const { device_not_connected: _ignored, ...obj } = node as Record<string, unknown>;
 
   // system_profiler nests BT devices as { "DeviceName": { device_address: ... } }
   // Detect this pattern and inject device_title from the key
@@ -246,6 +237,7 @@ export function parseBleJson(output: string, now = Date.now()): ScanResult[] {
       name,
       rssi: parseNumberish(e.rssi),
       connectable: typeof e.connectable === "boolean" ? e.connectable : undefined,
+      vendor: typeof e.manufacturerId === "number" ? vendorFromCompanyId(e.manufacturerId) : undefined,
       source: "ble",
       metadata: Object.keys(metadata).length > 0 ? metadata : undefined,
       seenAt: now,
@@ -253,6 +245,38 @@ export function parseBleJson(output: string, now = Date.now()): ScanResult[] {
   }
 
   return items;
+}
+
+type SourceResult = { source: string; devices: ScanResult[]; error?: string };
+
+async function runSource(source: string, scan: () => Promise<ScanResult[]>): Promise<SourceResult> {
+  try {
+    return { source, devices: await scan() };
+  } catch (error) {
+    return { source, devices: [], error: (error as Error).message };
+  }
+}
+
+/** Healthy if any source worked; failures of the others are still reported in lastError. */
+export function summarizeBluetooth(
+  results: SourceResult[],
+  now: number,
+): { devices: ScanResult[]; state: ScannerState } {
+  const devices = results.flatMap((result) => result.devices);
+  const errors = results.filter((result) => result.error).map((result) => `${result.source}: ${result.error}`);
+  const contributing = results.filter((result) => result.devices.length > 0).map((result) => result.source);
+
+  return {
+    devices,
+    state: {
+      protocol: "bluetooth",
+      source: contributing.join("+") || "none",
+      healthy: results.some((result) => !result.error),
+      lastScanAt: now,
+      lastError: errors.join("; ") || undefined,
+      lastCount: devices.length,
+    },
+  };
 }
 
 export async function scanBluetooth(
@@ -302,53 +326,29 @@ export async function scanBluetooth(
     };
   }
 
-  // macOS: run all available sources in parallel, merge results
-  // Note: BLE devices use CoreBluetooth UUIDs while classic BT uses MAC addresses,
-  // so the same physical device may appear as separate entries from different sources.
-  const sources: Promise<{ devices: ScanResult[]; source: string }>[] = [];
+  // macOS: run all available sources in parallel and merge the results.
+  // BLE devices have CoreBluetooth UUIDs while classic ones have MAC addresses, so a
+  // device that uses both can still appear twice.
+  const seconds = String(Math.max(1, Math.round(bleScanDurationMs / 1000)));
+  const commandTimeoutMs = bleScanDurationMs + 5000;
 
-  // BLE scanner (CoreBluetooth) — compilation folded into the promise to avoid blocking other sources
-  const bleDurationSec = String(Math.round(bleScanDurationMs / 1000));
-  sources.push(
-    ensureBleBinary()
-      .then((ok) => {
-        if (!ok) return { devices: [] as ScanResult[], source: "ble" };
-        return runCommand(BLE_SCANNER_PATH, [bleDurationSec], bleScanDurationMs + 5000)
-          .then((output) => ({ devices: parseBleJson(output, now), source: "ble" }));
-      })
-      .catch(() => ({ devices: [] as ScanResult[], source: "ble" })),
-  );
+  const results = await Promise.all([
+    runSource("ble", async () => {
+      await ensureSwiftBinary(BLE_SWIFT_SRC, BLE_SCANNER_PATH, ["CoreBluetooth"]);
+      return parseBleJson(await runCommand(BLE_SCANNER_PATH, [seconds], commandTimeoutMs), now);
+    }),
+    // blueutil is optional, so its absence is not reported as a failure
+    (await commandExists("blueutil")) &&
+      runSource("blueutil", async () =>
+        parseBlueutilJson(
+          await runCommand("blueutil", ["--inquiry", seconds, "--format", "json"], commandTimeoutMs),
+          now,
+        ),
+      ),
+    runSource("system_profiler", async () =>
+      parseSystemProfilerJson(await runCommand("system_profiler", ["SPBluetoothDataType", "-json"], 16000), now),
+    ),
+  ]);
 
-  // blueutil (classic Bluetooth inquiry)
-  sources.push(
-    commandExists("blueutil")
-      .then((exists) => {
-        if (!exists) return { devices: [] as ScanResult[], source: "blueutil" };
-        return runCommand("blueutil", ["--inquiry", "--format", "json"], 15000)
-          .then((output) => ({ devices: parseBlueutilJson(output, now), source: "blueutil" }));
-      })
-      .catch(() => ({ devices: [] as ScanResult[], source: "blueutil" })),
-  );
-
-  // system_profiler (paired/connected devices)
-  sources.push(
-    runCommand("system_profiler", ["SPBluetoothDataType", "-json"], 16000)
-      .then((output) => ({ devices: parseSystemProfilerJson(output, now), source: "system_profiler" }))
-      .catch(() => ({ devices: [], source: "system_profiler" })),
-  );
-
-  const results = await Promise.all(sources);
-  const allDevices = results.flatMap((r) => r.devices);
-  const activeSources = results.filter((r) => r.devices.length > 0).map((r) => r.source);
-
-  return {
-    devices: allDevices,
-    state: {
-      protocol: "bluetooth",
-      source: activeSources.length > 0 ? activeSources.join("+") : "none",
-      healthy: allDevices.length > 0 || sources.length > 0,
-      lastScanAt: now,
-      lastCount: allDevices.length,
-    },
-  };
+  return summarizeBluetooth(results.filter((result) => result !== false), now);
 }

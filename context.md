@@ -1,5 +1,7 @@
 # Wi-Fi + Bluetooth Dashboard Context
 
+> This is a log of the original build session. Scanners, defaults and host settings have changed since; see `README.md` for current behaviour.
+
 ## Original Request
 
 Build a lightweight, highly accurate, fast-rendering web dashboard that shows active nearby Wi-Fi and Bluetooth devices with a modern professional UI.

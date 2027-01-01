@@ -4,4 +4,9 @@ dist
 coverage
 data/oui.tsv
 scripts/wifi-scan
+scripts/*.app
 scripts/ble-scan
+data/radioscope.log
+data/security.json*
+data/router.json
+data/paired.json
