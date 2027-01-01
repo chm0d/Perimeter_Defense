@@ -388,6 +388,65 @@ tbody tr:hover { background: var(--surface-2); }
 
 .hidden { display: none !important; }
 
+/* ---- Security view ---- */
+.tab-count {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+}
+.tab-count.high { background: var(--red-dim); color: var(--red); }
+.tab-count.medium { background: var(--amber-dim); color: var(--amber); }
+.tab-count.notice { background: var(--blue-dim); color: var(--blue); }
+
+.security-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-height: 300px;
+}
+.security-summary { font-size: 0.85rem; margin-bottom: 12px; }
+.security-list { display: grid; gap: 8px; }
+
+.security-alert {
+  display: grid;
+  grid-template-columns: 70px 1fr auto;
+  gap: 14px;
+  align-items: start;
+  padding: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+.severity { font-family: var(--font-mono); font-size: 0.72rem; padding-top: 2px; }
+.security-alert.high .severity { color: var(--red); }
+.security-alert.medium .severity { color: var(--amber); }
+.security-alert.notice .severity { color: var(--blue); }
+.security-body { min-width: 0; overflow-wrap: anywhere; }
+.security-title { font-size: 0.92rem; font-weight: 500; }
+.security-detail { margin-top: 4px; font-size: 0.82rem; line-height: 1.5; color: #94a3b8; }
+.security-time { margin-top: 6px; font-size: 0.72rem; color: var(--text-dim); }
+.security-message { font-size: 0.8rem; color: var(--amber); }
+.security-message:not(:empty) { margin-top: 6px; }
+
+.trust-button {
+  padding: 7px 12px;
+  border: 1px solid var(--border-bright);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+.trust-button:hover { border-color: var(--green); }
+.trust-button:disabled { opacity: 0.5; cursor: default; }
+
+@media (max-width: 640px) {
+  .security-alert { grid-template-columns: 1fr; gap: 8px; }
+  .trust-button { justify-self: start; }
+}
+
 /* ---- Proximity view ---- */
 .proximity-shell {
   background: var(--surface);

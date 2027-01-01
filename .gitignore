@@ -7,3 +7,4 @@ scripts/wifi-scan
 scripts/*.app
 scripts/ble-scan
 data/radioscope.log
+data/security.json*

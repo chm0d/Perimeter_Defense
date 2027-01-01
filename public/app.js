@@ -19,6 +19,10 @@ const tableShell = document.querySelector(".table-shell");
 const tableControls = $("tableControls");
 const proximityView = $("proximityView");
 const radarView = $("radarView");
+const securityView = $("securityView");
+const securityCount = $("securityCount");
+const securitySummary = $("securitySummary");
+const securityList = $("securityList");
 const radarCanvas = $("radarCanvas");
 const radarDevices = $("radarDevices");
 const radarSidebar = $("radarSidebar");
@@ -55,7 +59,7 @@ function detailLabel(device) {
     return [device.channel ? `Ch ${device.channel}` : "", device.band, device.security, device.vendor].filter(Boolean).join(" / ") || "-";
   }
   if (device.protocol === "network") {
-    return [device.metadata?.ip, device.metadata?.interface, device.vendor, device.metadata?.privateMac ? "Private address" : ""].filter(Boolean).join(" / ") || "-";
+    return [device.metadata?.self ? "This computer" : "", device.metadata?.ip, device.metadata?.interface, device.vendor, device.metadata?.services, device.metadata?.privateMac ? "Private address" : ""].filter(Boolean).join(" / ") || "-";
   }
   return [device.vendor, device.deviceType, typeof device.connectable === "boolean" ? (device.connectable ? "Connectable" : "Passive") : ""].filter(Boolean).join(" / ") || "-";
 }
@@ -164,6 +168,66 @@ function updateScannerState(scanners) {
   }
 }
 
+// ---- Security ----
+
+const SEVERITY_LABELS = { high: "High", medium: "Medium", notice: "Notice" };
+let shownSecurity = "";
+
+function element(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+async function trustAlert(alert, button, message) {
+  button.disabled = true;
+  try {
+    const response = await fetch("/api/security/trust", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: alert.id }),
+    });
+    if (response.ok) return; // the live feed removes it from the list
+    message.textContent = (await response.json()).error;
+  } catch {
+    message.textContent = "Could not reach the dashboard. Try again.";
+  }
+  button.disabled = false;
+}
+
+function createAlertCard(alert) {
+  const card = element("article", `security-alert ${alert.severity}`, "");
+  const body = element("div", "security-body", "");
+  const message = element("p", "security-message", "");
+  const button = element("button", "trust-button", alert.kind === "new-device" ? "I know this device" : "This is expected");
+  button.type = "button";
+  button.addEventListener("click", () => trustAlert(alert, button, message));
+  body.append(
+    element("h3", "security-title", alert.title),
+    element("p", "security-detail", alert.detail),
+    element("p", "security-time", `First seen ${new Date(alert.firstSeen).toLocaleString()}`),
+    message,
+  );
+  card.append(element("span", "severity", SEVERITY_LABELS[alert.severity]), body, button);
+  return card;
+}
+
+function updateSecurity(security) {
+  const alerts = security?.alerts ?? [];
+  const learningUntil = security?.learningUntil;
+  // Leave the cards alone unless something visible changed, so buttons stay clickable
+  const key = JSON.stringify([learningUntil, alerts.map((a) => [a.id, a.title, a.detail])]);
+  if (key === shownSecurity) return;
+  shownSecurity = key;
+
+  securityCount.textContent = String(alerts.length);
+  securityCount.className = `tab-count ${alerts[0]?.severity ?? "hidden"}`;
+  const learning = learningUntil ? `Learning what is normal until ${formatTime(learningUntil)}; new devices are accepted until then. ` : "";
+  securitySummary.textContent = learning + (alerts.length ? "Check each item, and mark the ones you recognise." : "Nothing suspicious found.");
+  securityList.replaceChildren(...alerts.map(createAlertCard));
+}
+
 // ---- Sorting / Filtering ----
 
 function bySort(key, list) {
@@ -181,7 +245,7 @@ function matchesFilters(device) {
   if (ss !== "all" && device.status !== ss) return false;
   const q = searchInput.value.trim().toLowerCase();
   if (!q) return true;
-  return [device.name, device.id, device.mac, device.vendor, device.deviceType, device.security, device.channel, device.band]
+  return [device.name, device.id, device.mac, device.vendor, device.deviceType, device.security, device.channel, device.band, device.metadata?.ip, device.metadata?.services]
     .filter(Boolean).join(" ").toLowerCase().includes(q);
 }
 
@@ -386,6 +450,7 @@ function render() {
 
   if (visibleTab === "proximity") { renderProximity(); return; }
   if (visibleTab === "radar") { renderRadar(); return; }
+  if (visibleTab === "security") return; // drawn when its data changes
 
   const filtered = bySort(sortField.value, [...devices.values()].filter(matchesFilters));
   emptyState.classList.toggle("hidden", filtered.length !== 0);
@@ -429,6 +494,7 @@ function handlePayload(payload) {
   }
   updateStats(payload.stats || {});
   updateScannerState(payload.scanners || []);
+  updateSecurity(payload.security);
   scheduleRender();
 }
 
@@ -465,9 +531,10 @@ for (const button of tabButtons) {
     button.classList.add("active");
     visibleTab = button.dataset.tab || "all";
 
-    const isTable = visibleTab !== "proximity" && visibleTab !== "radar";
+    const isTable = !["proximity", "radar", "security"].includes(visibleTab);
     tableShell.classList.toggle("hidden", !isTable);
     tableControls.classList.toggle("hidden", !isTable);
+    securityView.classList.toggle("hidden", visibleTab !== "security");
     proximityView.classList.toggle("hidden", visibleTab !== "proximity");
     radarView.classList.toggle("hidden", visibleTab !== "radar");
 

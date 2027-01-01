@@ -38,12 +38,29 @@ export interface ScannerState {
   lastCount: number;
 }
 
+export interface SecurityAlert {
+  id: string;
+  kind: "router-changed" | "weaker-wifi" | "unfamiliar-ap" | "new-device";
+  severity: "high" | "medium" | "notice";
+  title: string;
+  detail: string;
+  firstSeen: number;
+  lastSeen: number;
+}
+
+export interface SecurityStatus {
+  /** Set while the monitor is still learning what is normal on this network. */
+  learningUntil?: number;
+  alerts: SecurityAlert[];
+}
+
 export interface SnapshotPayload {
   type: "snapshot";
   generatedAt: number;
   devices: TrackedDevice[];
   stats: DashboardStats;
   scanners: ScannerState[];
+  security: SecurityStatus;
 }
 
 export interface DeltaPayload {
@@ -53,6 +70,7 @@ export interface DeltaPayload {
   removedKeys: string[];
   stats: DashboardStats;
   scanners: ScannerState[];
+  security: SecurityStatus;
 }
 
 export interface DashboardStats {

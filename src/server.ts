@@ -3,6 +3,7 @@ import path from "node:path";
 import express from "express";
 import { WebSocketServer } from "ws";
 import { config } from "./config";
+import { discoverDevices } from "./discovery";
 import { DeviceRegistry } from "./registry";
 import { scanBluetooth } from "./scanners/bluetooth";
 import { scanMock } from "./scanners/mock";
@@ -11,6 +12,9 @@ import { scanWifi } from "./scanners/wifi";
 import { startScanLoop } from "./scheduler";
 import type { DeltaPayload, Protocol, ScannerState, ScanResult, SnapshotPayload } from "./types";
 import { dashboardUrls } from "./utils/lan";
+import { canManageAlerts } from "./security/access";
+import { defaultGateway } from "./security/gateway";
+import { SecurityMonitor } from "./security/monitor";
 import { isAllowedOrigin } from "./utils/origin";
 
 const app = express();
@@ -28,6 +32,12 @@ const registry = new DeviceRegistry({
   rssiWindowSize: config.rssiWindowSize,
 });
 
+// Mock devices must not be learned as real ones
+const security = new SecurityMonitor({
+  learningMs: config.securityLearningMs,
+  file: config.mockMode ? undefined : config.securityFile,
+});
+
 let scannerStates: ScannerState[] = [
   { protocol: "wifi", source: "boot", healthy: false, lastCount: 0 },
   { protocol: "bluetooth", source: "boot", healthy: false, lastCount: 0 },
@@ -37,20 +47,32 @@ let scannerStates: ScannerState[] = [
 app.use(express.static(path.join(process.cwd(), "public")));
 
 app.get("/api/health", (_req, res) => {
+  // The path would reveal the account name to everyone on the network
+  const { securityFile: _private, ...settings } = config;
   res.json({
     now: Date.now(),
-    config,
+    config: settings,
     scanners: scannerStates,
   });
 });
 
 app.get("/api/snapshot", (_req, res) => {
-  res.json({
-    generatedAt: Date.now(),
-    devices: registry.getSnapshot(),
-    stats: registry.getStats(),
-    scanners: scannerStates,
-  });
+  const { type: _type, ...snapshot } = snapshotPayload();
+  res.json(snapshot);
+});
+
+app.post("/api/security/trust", express.json(), (req, res) => {
+  if (!canManageAlerts(req.socket.remoteAddress, req.headers.origin, req.headers.host)) {
+    res.status(403).json({ error: "Alerts can only be marked as trusted from the computer running the dashboard." });
+    return;
+  }
+  const id: unknown = req.body?.id;
+  if (typeof id !== "string" || !security.trust(id)) {
+    res.status(404).json({ error: "That alert no longer exists." });
+    return;
+  }
+  emitDelta([], [], Date.now());
+  res.json({ ok: true });
 });
 
 function broadcast(payload: DeltaPayload | SnapshotPayload): void {
@@ -69,6 +91,7 @@ function snapshotPayload(now = Date.now()): SnapshotPayload {
     devices: registry.getSnapshot(),
     stats: registry.getStats(now),
     scanners: scannerStates,
+    security: security.status(now),
   };
 }
 
@@ -84,6 +107,7 @@ function emitDelta(keys: string[], removedKeys: string[], now: number): void {
     removedKeys,
     stats: registry.getStats(now),
     scanners: scannerStates,
+    security: security.status(now),
   });
 }
 
@@ -111,6 +135,11 @@ async function scanAndPublish(scan: Scanner): Promise<void> {
   // Stamp with the finish time: scans take seconds, and devices were just seen.
   const now = Date.now();
   setScannerState({ ...state, lastScanAt: now });
+  if (!config.mockMode && state.protocol === "network") {
+    security.observeNetwork(devices, await defaultGateway(), now);
+  } else if (!config.mockMode && state.protocol === "wifi") {
+    security.observeWifi(devices, now);
+  }
   // Always publish, so scanner errors reach the UI even when no devices changed.
   emitDelta(registry.ingest(devices, now), [], now);
 }
@@ -155,5 +184,8 @@ server.listen(config.port, config.host, () => {
   startScanner("wifi");
   startScanner("bluetooth");
   startScanner("network");
+  if (config.discovery && !config.mockMode) {
+    startScanLoop(discoverDevices, config.discoveryIntervalMs, (error) => console.error("Network discovery failed:", error));
+  }
   setInterval(ageOnlyTick, 1000);
 });
