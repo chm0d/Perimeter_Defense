@@ -15,13 +15,16 @@ Local real-time dashboard for nearby Wi-Fi and Bluetooth devices with fast UI up
 ## Run
 
 ```bash
-npm install
-npm run dev
+./radioscope start     # start in the background
+./radioscope stop      # stop it
+./radioscope status    # is it running, and where?
 ```
 
-On macOS, `npm run launch` also compiles the Swift helpers (needs the Xcode command line tools) and asks for Location access.
+Also available: `restart` and `logs`. The first start installs dependencies, and on macOS compiles the scanners (needs the Xcode command line tools) and asks for Location access.
 
-Open `http://localhost:4020`, or from another device on your network, the LAN address printed at startup.
+Open `http://localhost:4020`, or from another device on your network, the LAN address that `start` prints. The dashboard keeps running after you close the terminal, until you stop it or restart the computer.
+
+For development, `npm install` and then `npm run dev` runs it in the foreground.
 
 ## Environment
 
@@ -62,9 +65,9 @@ This writes `data/oui.tsv`. You can also set a custom path with `OUI_DB_PATH=/pa
 
 - Browser-only discovery is not used; scanning is done via local OS tools.
 - Discovery quality depends on platform permissions and hardware support.
-- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `npm run launch` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
+- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `./radioscope start` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
 - A device using both classic Bluetooth and BLE can appear twice, because macOS gives BLE devices random IDs instead of addresses.
-- If the Network tab is empty on macOS, check which Node you use: Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
+- If the Network tab is empty on macOS, check which Node you use (`./radioscope` picks a working one automatically): Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
 - The ARP table only lists devices this computer has talked to, and can keep them for some minutes after they leave.
 - Distances are rough estimates from signal strength. Radar angles are arbitrary.
 - 6GHz channel numbers overlap with other bands. The band is exact when the scanner reports it or the frequency, and a best guess otherwise.

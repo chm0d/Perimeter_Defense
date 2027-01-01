@@ -16,6 +16,23 @@ ok()   { echo -e "${GREEN}[  ok ]${NC} $*"; }
 warn() { echo -e "${YELLOW}[warn]${NC} $*"; }
 fail() { echo -e "${RED}[fail]${NC} $*"; exit 1; }
 
+# --- Choose Node ---
+# macOS can hide the ARP table from Homebrew's Node, leaving the Network tab empty.
+# If that happens here, use a Node installed by nvm that can read it.
+node_reads_arp() {
+    [ -n "$("$1" -p 'require("child_process").execFileSync("/usr/sbin/arp", ["-an"]).toString().trim()' 2>/dev/null)" ]
+}
+if [[ "$(uname)" == "Darwin" ]] && [ -n "$(arp -an)" ] && ! node_reads_arp node; then
+    for candidate in $(ls -d "$HOME"/.nvm/versions/node/*/bin/node 2>/dev/null | sort -rV); do
+        if node_reads_arp "$candidate"; then
+            export PATH="$(dirname "$candidate"):$PATH"
+            break
+        fi
+    done
+    node_reads_arp node || warn "This Node cannot list network devices. Install Node from nodejs.org or nvm."
+fi
+ok "Using Node $(node -v)"
+
 # --- Node modules ---
 if [ ! -d node_modules ]; then
     log "Installing dependencies..."
@@ -58,21 +75,8 @@ if [[ "$(uname)" == "Darwin" ]]; then
 fi
 
 # --- Stop a previous instance of this dashboard ---
-PORT="${PORT:-4020}"
-# Listeners only: a plain port match would also include connected browsers
-for pid in $(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true); do
-    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
-    if [ "$cwd" != "$DIR" ]; then
-        fail "Port $PORT is used by another program (pid $pid). Set PORT to use a different one."
-    fi
-    warn "Stopping previous instance (pid $pid)..."
-    kill "$pid" 2>/dev/null || true
-    for _ in 1 2 3 4 5; do
-        kill -0 "$pid" 2>/dev/null || break
-        sleep 1
-    done
-    if kill -0 "$pid" 2>/dev/null; then fail "Could not stop pid $pid"; fi
-done
+export PORT="${PORT:-4020}"
+"$DIR/radioscope" stop || exit 1
 
 # --- Start server ---
 echo ""
