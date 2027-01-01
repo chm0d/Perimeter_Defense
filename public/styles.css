@@ -388,6 +388,23 @@ tbody tr:hover { background: var(--surface-2); }
 
 .hidden { display: none !important; }
 
+/* ---- Router view ---- */
+.router-shell {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  min-height: 300px;
+}
+.router-message { font-size: 0.85rem; line-height: 1.5; }
+.router-message:empty { display: none; }
+.router-content { display: grid; gap: 20px; }
+.router-facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+.router-fact { padding: 12px; border-radius: var(--radius-sm); background: var(--surface-2); }
+.router-fact strong { display: block; margin-top: 4px; font-family: var(--font-mono); font-size: 0.85rem; font-weight: 500; overflow-wrap: anywhere; }
+.router-section h3 { margin-bottom: 8px; font-size: 0.92rem; font-weight: 500; }
+.router-table { overflow-x: auto; }
+
 /* ---- Security view ---- */
 .tab-count {
   margin-left: 8px;

@@ -62,6 +62,7 @@
           <button data-tab="wifi" class="tab" type="button">Wi-Fi</button>
           <button data-tab="bluetooth" class="tab" type="button">Bluetooth</button>
           <button data-tab="network" class="tab" type="button">Network</button>
+          <button data-tab="router" class="tab" type="button">Router</button>
           <button data-tab="security" class="tab" type="button">Security<span class="tab-count hidden" id="securityCount"></span></button>
           <button data-tab="proximity" class="tab" type="button">Proximity</button>
           <button data-tab="radar" class="tab" type="button">Radar</button>
@@ -110,6 +111,11 @@
           <tbody id="deviceRows"></tbody>
         </table>
         <div id="emptyState" class="empty hidden">No devices match current filters.</div>
+      </section>
+
+      <section class="router-shell hidden" id="routerView">
+        <p class="router-message" id="routerMessage">Connecting to the router...</p>
+        <div class="router-content" id="routerContent"></div>
       </section>
 
       <section class="security-shell hidden" id="securityView">

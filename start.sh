@@ -82,4 +82,5 @@ export PORT="${PORT:-4020}"
 echo ""
 log "Starting dashboard on http://localhost:$PORT"
 echo ""
-exec npx tsx src/server.ts
+# Not through the tsx command: it ends the server before it can sign out of the router
+exec node --import tsx src/server.ts

@@ -1,3 +1,4 @@
+import { createRouterView } from "./router.js";
 import { RADAR_MAX_METERS, estimateDistance, radarFraction } from "./signal.js";
 
 const socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
@@ -19,6 +20,7 @@ const tableShell = document.querySelector(".table-shell");
 const tableControls = $("tableControls");
 const proximityView = $("proximityView");
 const radarView = $("radarView");
+const routerView = $("routerView");
 const securityView = $("securityView");
 const securityCount = $("securityCount");
 const securitySummary = $("securitySummary");
@@ -31,6 +33,7 @@ const tabButtons = [...document.querySelectorAll(".tab")];
 
 const devices = new Map();
 const rows = new Map();
+const showRouter = createRouterView($("routerMessage"), $("routerContent"), devices);
 let visibleTab = "all";
 let queuedRender = false;
 
@@ -450,7 +453,7 @@ function render() {
 
   if (visibleTab === "proximity") { renderProximity(); return; }
   if (visibleTab === "radar") { renderRadar(); return; }
-  if (visibleTab === "security") return; // drawn when its data changes
+  if (visibleTab === "security" || visibleTab === "router") return; // drawn when its data changes
 
   const filtered = bySort(sortField.value, [...devices.values()].filter(matchesFilters));
   emptyState.classList.toggle("hidden", filtered.length !== 0);
@@ -531,9 +534,11 @@ for (const button of tabButtons) {
     button.classList.add("active");
     visibleTab = button.dataset.tab || "all";
 
-    const isTable = !["proximity", "radar", "security"].includes(visibleTab);
+    const isTable = !["proximity", "radar", "router", "security"].includes(visibleTab);
     tableShell.classList.toggle("hidden", !isTable);
     tableControls.classList.toggle("hidden", !isTable);
+    routerView.classList.toggle("hidden", visibleTab !== "router");
+    showRouter(visibleTab === "router");
     securityView.classList.toggle("hidden", visibleTab !== "security");
     proximityView.classList.toggle("hidden", visibleTab !== "proximity");
     radarView.classList.toggle("hidden", visibleTab !== "radar");
@@ -544,6 +549,9 @@ for (const button of tabButtons) {
     scheduleRender();
   });
 }
+
+// Pairing a device ends at /#router
+if (location.hash === "#router") document.querySelector('[data-tab="router"]').click();
 
 searchInput.addEventListener("input", scheduleRender);
 statusFilter.addEventListener("change", scheduleRender);

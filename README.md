@@ -40,6 +40,21 @@ For development, `npm install` and then `npm run dev` runs it in the foreground.
 - `RSSI_WINDOW_SIZE` default: `5`
 - `MOCK_MODE=1` enables synthetic nearby devices
 
+## ASUS router statistics
+
+```bash
+./radioscope router-login    # connect; asks for the router's admin password
+./radioscope router-forget   # remove the connection and the saved password
+./radioscope router-share    # print a one-time link that lets another device see the tab
+./radioscope router-unshare  # limit it to this computer again
+```
+
+The Router tab then shows internet traffic, router load, mesh units, networks and connected devices. It is only available on the Mac running the dashboard, and on devices you allow with `router-share`. Those remember the permission in their browser for a year. The dashboard uses plain HTTP, so only share on a network you trust.
+
+- It only reads data, through the same interface as the ASUS app. That interface is not documented by ASUS and varies by firmware.
+- The password is stored in the macOS Keychain and sent over HTTPS, and only if the router's certificate is still the one seen at login.
+- It is signed in only while the Router tab is open, and for a minute after. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
+
 ## Security alerts
 
 The Security tab flags:

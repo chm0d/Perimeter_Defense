@@ -82,3 +82,50 @@ export interface DashboardStats {
   strongestBluetoothRssi?: number;
   newLast5Min: number;
 }
+
+export interface RouterNode {
+  mac: string;
+  name: string;
+  model: string;
+  ip: string;
+  online: boolean;
+  firmware: string;
+  updateAvailable: boolean;
+  radios: { label: string; bssid: string }[];
+}
+
+export interface RouterClient {
+  mac: string;
+  name: string;
+  ip: string;
+  connection: string;
+  rssi?: number;
+  /** Link speeds as seen by the client. */
+  downMbps?: number;
+  upMbps?: number;
+  /** The mesh unit it is connected to. */
+  node?: string;
+  guest: boolean;
+}
+
+export interface RouterNetwork {
+  ssid: string;
+  band: string;
+  security: string;
+  guest: boolean;
+}
+
+export interface RouterStatus {
+  generatedAt: number;
+  model: string;
+  firmware: string;
+  uptimeSeconds?: number;
+  cpuPercent?: number;
+  memoryPercent?: number;
+  internet: { connected?: boolean; receivedBytes?: number; sentBytes?: number; downBps?: number; upBps?: number };
+  networks: RouterNetwork[];
+  nodes: RouterNode[];
+  clients: RouterClient[];
+  /** Parts the router did not provide in a form we understand. */
+  unavailable: string[];
+}

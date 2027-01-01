@@ -17,6 +17,11 @@ Usage: ./radioscope <command>
   status    Show whether it is running, and where to open it
   logs      Follow the log (Ctrl-C to leave; the dashboard keeps running)
 
+  router-login    Connect to your ASUS router for the Router tab
+  router-forget   Remove that connection and its saved password
+  router-share    Let another device, such as a laptop, see the Router tab
+  router-unshare  Limit the Router tab to this computer again
+
 Use another port with PORT=5000 ./radioscope start (and the same PORT to stop it).
 HELP
 }
@@ -106,6 +111,8 @@ case "${1:-help}" in
     stop) stop ;;
     restart) stop; start ;;
     status) status ;;
+    router-login|router-forget|router-share|router-unshare)
+        cd "$DIR" && exec node --disable-warning=DEP0205 --import tsx src/router/cli.ts "${1#router-}" ;;
     logs) tail -n 50 -f "$LOG" ;;
     help|-h|--help) usage ;;
     *) usage >&2; exit 2 ;;

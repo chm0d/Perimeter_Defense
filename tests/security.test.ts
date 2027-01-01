@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, test } from "vitest";
 import { SecurityMonitor } from "../src/security/monitor";
 import { parseDefaultGateway } from "../src/security/gateway";
-import { canManageAlerts } from "../src/security/access";
+import { isLocalRequest } from "../src/security/access";
 import type { ScanResult } from "../src/types";
 
 const MIN = 60_000;
@@ -178,5 +178,5 @@ test.each([
   ["127.0.0.1", "http://evil.example:4020", "evil.example:4020", false], // DNS rebinding
   ["127.0.0.1", undefined, "localhost:4020", true],
 ])("trusting alerts from %s (origin %s, host %s) -> %s", (remote, origin, host, allowed) => {
-  expect(canManageAlerts(remote, origin, host, ["127.0.0.1", "192.168.1.5"])).toBe(allowed);
+  expect(isLocalRequest(remote, origin, host, ["127.0.0.1", "192.168.1.5"])).toBe(allowed);
 });

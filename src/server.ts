@@ -9,10 +9,13 @@ import { scanBluetooth } from "./scanners/bluetooth";
 import { scanMock } from "./scanners/mock";
 import { scanNetwork } from "./scanners/network";
 import { scanWifi } from "./scanners/wifi";
+import { AccountStore, readPassword } from "./router/account";
+import { NotConfiguredError, RouterMonitor } from "./router/monitor";
+import { PairedDevices } from "./router/pairing";
 import { startScanLoop } from "./scheduler";
 import type { DeltaPayload, Protocol, ScannerState, ScanResult, SnapshotPayload } from "./types";
 import { dashboardUrls } from "./utils/lan";
-import { canManageAlerts } from "./security/access";
+import { canViewRouter, isLocalRequest } from "./security/access";
 import { defaultGateway } from "./security/gateway";
 import { SecurityMonitor } from "./security/monitor";
 import { isAllowedOrigin } from "./utils/origin";
@@ -38,6 +41,10 @@ const security = new SecurityMonitor({
   file: config.mockMode ? undefined : config.securityFile,
 });
 
+const accounts = new AccountStore();
+const pairedDevices = new PairedDevices();
+const router = new RouterMonitor({ account: () => accounts.load(), password: readPassword, cacheMs: 4000 });
+
 let scannerStates: ScannerState[] = [
   { protocol: "wifi", source: "boot", healthy: false, lastCount: 0 },
   { protocol: "bluetooth", source: "boot", healthy: false, lastCount: 0 },
@@ -62,7 +69,7 @@ app.get("/api/snapshot", (_req, res) => {
 });
 
 app.post("/api/security/trust", express.json(), (req, res) => {
-  if (!canManageAlerts(req.socket.remoteAddress, req.headers.origin, req.headers.host)) {
+  if (!isLocalRequest(req.socket.remoteAddress, req.headers.origin, req.headers.host)) {
     res.status(403).json({ error: "Alerts can only be marked as trusted from the computer running the dashboard." });
     return;
   }
@@ -73,6 +80,32 @@ app.post("/api/security/trust", express.json(), (req, res) => {
   }
   emitDelta([], [], Date.now());
   res.json({ ok: true });
+});
+
+app.get("/pair/:code", (req, res) => {
+  const token = pairedDevices.redeem(req.params.code, Date.now());
+  if (!token) {
+    res.status(403).type("text").send("This link has expired or was already used. Run ./radioscope router-share again for a new one.");
+    return;
+  }
+  res.setHeader("Set-Cookie", PairedDevices.cookie(token));
+  res.redirect("/#router");
+});
+
+app.get("/api/router", async (req, res) => {
+  const paired = pairedDevices.isPaired(req.headers.cookie);
+  if (!canViewRouter(req.socket.remoteAddress, req.headers.origin, req.headers.host, paired)) {
+    res.status(403).json({
+      error: "This device is not allowed to see router statistics. To allow it, run ./radioscope router-share on the computer running the dashboard, then open the link it prints here.",
+    });
+    return;
+  }
+  try {
+    res.json(await router.status());
+  } catch (error) {
+    const configured = !(error instanceof NotConfiguredError);
+    res.status(configured ? 502 : 404).json({ configured, error: (error as Error).message });
+  }
 });
 
 function broadcast(payload: DeltaPayload | SnapshotPayload): void {
@@ -173,6 +206,14 @@ wss.on("connection", (socket) => {
     }
   });
 });
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    // Free the router's administrator session, but never hang on it
+    const timeout = new Promise((resolve) => setTimeout(resolve, 2000));
+    void Promise.race([router.signOut(), timeout]).finally(() => process.exit(0));
+  });
+}
 
 server.listen(config.port, config.host, () => {
   console.log(`Dashboard listening on ${dashboardUrls(config.host, config.port).join(" and ")}`);
