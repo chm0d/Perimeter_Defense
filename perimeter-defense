@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Start and stop the RadioScope dashboard. Run ./radioscope for help.
+# Start and stop the Perimeter Defense dashboard. Run ./perimeter-defense for help.
 set -euo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-LOG="$DIR/data/radioscope.log"
+LOG="$DIR/data/perimeter-defense.log"
 PORT="${PORT:-4020}"
 URL="http://localhost:$PORT"
 
 usage() {
     cat <<'HELP'
-Usage: ./radioscope <command>
+Usage: ./perimeter-defense <command>
 
   start     Start the dashboard in the background
   stop      Stop it
@@ -22,7 +22,7 @@ Usage: ./radioscope <command>
   router-share    Let another device, such as a laptop, see the Router tab
   router-unshare  Limit the Router tab to this computer again
 
-Use another port with PORT=5000 ./radioscope start (and the same PORT to stop it).
+Use another port with PORT=5000 ./perimeter-defense start (and the same PORT to stop it).
 HELP
 }
 

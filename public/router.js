@@ -193,7 +193,7 @@ export function createRouterView(message, content, devices) {
         draw(content, body, devices, details);
       } else {
         message.textContent = body.configured === false
-          ? "To see your ASUS router here, run ./radioscope router-login in a terminal on this Mac."
+          ? "To see your ASUS router here, run ./perimeter-defense router-login in a terminal on this Mac."
           : body.error;
         content.replaceChildren();
         if (response.status === 403) return; // will not change while this page is open

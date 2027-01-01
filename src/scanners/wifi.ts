@@ -35,7 +35,7 @@ export function resolveBand(channel: string | undefined, frequencyMhz?: number):
 export function wifiPermissionWarning(devices: ScanResult[]): string | undefined {
   const allHidden = devices.length > 0 && devices.every((d) => d.id.startsWith("<hidden>"));
   return allHidden
-    ? "macOS is hiding network names and addresses. Run \"./radioscope restart\" and allow the Location request, or turn on \"RadioScope Wi-Fi\" in System Settings > Privacy & Security > Location Services."
+    ? "macOS is hiding network names and addresses. Run \"./perimeter-defense restart\" and allow the Location request, or turn on \"RadioScope Wi-Fi\" in System Settings > Privacy & Security > Location Services."
     : undefined;
 }
 

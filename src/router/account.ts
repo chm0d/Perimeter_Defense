@@ -42,7 +42,7 @@ export async function readPassword(account: RouterAccount): Promise<string> {
     const output = await runCommand("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account.username, "-w"]);
     return output.replace(/\n$/, "");
   } catch {
-    throw new Error("The router password is not available in the Keychain. Run ./radioscope router-login.");
+    throw new Error("The router password is not available in the Keychain. Run ./perimeter-defense router-login.");
   }
 }
 

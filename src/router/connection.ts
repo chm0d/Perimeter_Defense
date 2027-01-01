@@ -36,7 +36,7 @@ export async function request(
   if (socket.getPeerCertificate().fingerprint256 !== fingerprint) {
     socket.destroy();
     throw new CertificateChangedError(
-      "The router's certificate has changed, so the password was not sent. If you updated or reset the router, run ./radioscope router-login again. Otherwise another device may be posing as your router.",
+      "The router's certificate has changed, so the password was not sent. If you updated or reset the router, run ./perimeter-defense router-login again. Otherwise another device may be posing as your router.",
     );
   }
   return new Promise((resolve, reject) => {
