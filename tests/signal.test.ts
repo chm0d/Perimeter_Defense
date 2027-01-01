@@ -17,7 +17,8 @@ test("prefers smoothed RSSI, and has no distance without a signal", () => {
   expect(estimateDistance({ protocol: "network" })).toBeNull();
 });
 
-test("radar position is linear and clamps at the edge", () => {
-  expect(radarFraction(RADAR_MAX_METERS / 2)).toBe(0.5);
+test("the radar gives near devices more room, and clamps at the edge", () => {
+  expect(radarFraction(0)).toBe(0);
+  expect(radarFraction(RADAR_MAX_METERS / 4)).toBe(0.5);
   expect(radarFraction(RADAR_MAX_METERS * 5)).toBe(1);
 });

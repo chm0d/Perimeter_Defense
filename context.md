@@ -70,7 +70,7 @@ Build a lightweight, highly accurate, fast-rendering web dashboard that shows ac
 - `public/index.html`, `public/styles.css`, `public/app.js`
   - Real-time live table with delta patching.
   - Summary cards.
-  - Search, status filter, protocol tabs, sort controls.
+  - Search, status filter, protocol filters, sort controls.
   - Responsive modern visual design.
   - Fast rendering behavior:
     - keyed row patching

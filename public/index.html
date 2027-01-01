@@ -4,6 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Perimeter Defense</title>
+    <link rel="icon" href="/favicon.png" sizes="32x32" type="image/png" />
+    <link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -11,129 +14,165 @@
   </head>
   <body>
     <div class="scanline"></div>
-    <main class="shell">
-      <header class="topbar">
-        <div class="topbar-left">
-          <div class="logo-mark">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <a class="brand" href="#map">
+          <span class="logo-mark">
             <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
               <circle cx="14" cy="14" r="13" stroke="currentColor" stroke-width="1" opacity="0.3"/>
               <circle cx="14" cy="14" r="9" stroke="currentColor" stroke-width="1" opacity="0.5"/>
               <circle cx="14" cy="14" r="5" stroke="currentColor" stroke-width="1" opacity="0.7"/>
               <circle cx="14" cy="14" r="2" fill="currentColor"/>
             </svg>
-          </div>
-          <div>
-            <h1>Perimeter Defense</h1>
-            <p class="eyebrow">RF Environment Monitor</p>
-          </div>
-        </div>
-        <div class="topbar-right">
-          <div class="connection" id="connectionState">
-            <span class="pulse-dot"></span>
-            Connecting
-          </div>
-        </div>
-      </header>
+          </span>
+          <h1>Perimeter Defense</h1>
+        </a>
+        <nav class="tabs" aria-label="Main">
+          <a class="tab" data-tab="router" href="#map">Router</a>
+          <a class="tab" data-tab="devices" href="#devices">Devices</a>
+          <a class="tab" data-tab="radar" href="#radar">Radar</a>
+          <a class="tab" data-tab="security" href="#security">Security<span class="tab-count" id="securityCount"></span></a>
+        </nav>
+        <div class="connection" id="connectionState" role="status"><span class="pulse-dot"></span>Connecting</div>
+      </div>
+    </header>
 
+    <main class="shell">
       <div class="scanner-alerts" id="scannerAlerts" role="status"></div>
 
-      <section class="cards" id="statsCards">
-        <article class="card">
-          <p class="card-label">Discovered</p>
-          <h2 id="statTotalSeen">0</h2>
-        </article>
-        <article class="card">
-          <p class="card-label">Active</p>
-          <h2 id="statActiveCount">0</h2>
-        </article>
-        <article class="card">
-          <p class="card-label">Peak Signal</p>
-          <h2 id="statStrongest" class="mono">-</h2>
-        </article>
-        <article class="card">
-          <p class="card-label">New (5m)</p>
-          <h2 id="statNew">0</h2>
-        </article>
+      <section class="cards" id="summary" aria-label="Summary">
+        <a class="card" href="#devices" data-group="all">
+          <span class="card-label">Active devices</span>
+          <span class="card-value"><strong id="statActive">0</strong><span class="card-note" id="statTotal"></span></span>
+        </a>
+        <a class="card" href="#devices" data-group="network">
+          <span class="card-label">On your network</span>
+          <span class="card-value"><strong id="statNetwork">0</strong></span>
+        </a>
+        <a class="card" href="#radar">
+          <span class="card-label">In radio range</span>
+          <span class="card-value"><strong id="statNearby">0</strong><span class="card-note" id="statNearbyKinds"></span></span>
+        </a>
+        <a class="card" href="#security">
+          <span class="card-label">To check</span>
+          <span class="card-value"><strong id="statAlerts">0</strong><span class="card-note" id="statAlertsNote"></span></span>
+        </a>
       </section>
 
-      <nav class="tab-bar">
-        <div class="tabs" role="tablist">
-          <button data-tab="all" class="tab active" type="button">All Devices</button>
-          <button data-tab="wifi" class="tab" type="button">Wi-Fi</button>
-          <button data-tab="bluetooth" class="tab" type="button">Bluetooth</button>
-          <button data-tab="network" class="tab" type="button">Network</button>
-          <button data-tab="router" class="tab" type="button">Router</button>
-          <button data-tab="security" class="tab" type="button">Security<span class="tab-count hidden" id="securityCount"></span></button>
-          <button data-tab="proximity" class="tab" type="button">Proximity</button>
-          <button data-tab="radar" class="tab" type="button">Radar</button>
+      <section class="panel" data-view="router">
+        <nav class="filters" id="subtabs" aria-label="Router">
+          <a href="#map">Map</a>
+          <a href="#usage">Internet use</a>
+          <a href="#health">Health and settings</a>
+        </nav>
+
+        <div data-section="map">
+          <div class="map">
+            <section class="map-side left">
+              <h3>Bluetooth nearby</h3>
+              <ul id="nearbyBluetooth"></ul>
+            </section>
+            <section class="map-inside">
+              <svg class="map-boundary" aria-hidden="true"><rect x="1" y="1" rx="12" /></svg>
+              <h3>Your network <span class="map-count" id="mapCount"></span></h3>
+              <p class="map-note" id="ownWifi"></p>
+              <ul id="inside"></ul>
+            </section>
+            <section class="map-side right">
+              <h3>Other Wi-Fi nearby</h3>
+              <ul id="nearbyWifi"></ul>
+            </section>
+          </div>
+          <p class="map-note map-caption">Click a device for its details. Outside the line, closer means nearer to the computer running this dashboard; distances are rough.</p>
         </div>
-      </nav>
 
-      <section class="controls" id="tableControls">
-        <label>
-          <span class="label-text">Search</span>
-          <input type="search" id="searchInput" placeholder="Filter by name, address, vendor..." />
-        </label>
-        <label>
-          <span class="label-text">Status</span>
-          <select id="statusFilter">
-            <option value="all">All</option>
-            <option value="active">Active</option>
-            <option value="stale">Stale</option>
-            <option value="lost">Lost</option>
+        <div id="routerLive">
+          <p class="note" id="routerMessage">Connecting to the router...</p>
+          <div class="hidden" id="routerFigures">
+            <div class="router-content" data-section="usage">
+              <div id="routerTraffic"></div>
+              <div id="routerClients"></div>
+              <div id="routerApps"></div>
+            </div>
+            <div class="router-content" data-section="health">
+              <div id="routerLoad"></div>
+              <div class="router-columns">
+                <div id="routerSettings"></div>
+                <div class="router-content">
+                  <div id="routerHealth"></div>
+                  <div id="routerNetworks"></div>
+                </div>
+              </div>
+              <div id="routerNodes"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="stack hidden" data-view="devices">
+        <section class="controls">
+          <div class="filters" id="groupFilter" role="group" aria-label="Show">
+            <button type="button" data-group="all">All <span></span></button>
+            <button type="button" data-group="network">Network <span></span></button>
+            <button type="button" data-group="wifi">Wi-Fi <span></span></button>
+            <button type="button" data-group="bluetooth">Bluetooth <span></span></button>
+          </div>
+          <input type="search" id="searchInput" aria-label="Search devices" placeholder="Search name, address or maker" />
+          <select id="statusFilter" aria-label="Status">
+            <option value="all">Any status</option>
+            <option value="active">Here now</option>
+            <option value="stale">Not seen just now</option>
+            <option value="lost">Left</option>
           </select>
-        </label>
-        <label>
-          <span class="label-text">Sort</span>
-          <select id="sortField">
-            <option value="lastSeen">Last seen</option>
-            <option value="rssi">Signal</option>
-            <option value="name">Name</option>
-            <option value="seenCount">Seen count</option>
+          <select id="sortField" aria-label="Sort by">
+            <option value="name">Sort by name</option>
+            <option value="rssi">Sort by signal</option>
+            <option value="lastSeen">Sort by last seen</option>
           </select>
-        </label>
-      </section>
+        </section>
+        <section class="table-shell">
+          <table class="device-table">
+            <thead>
+              <tr><th>Device</th><th class="cell-where">Where</th><th class="cell-signal">Signal</th><th class="cell-detail">Details</th><th class="cell-status">Status</th></tr>
+            </thead>
+            <tbody id="deviceRows"></tbody>
+          </table>
+          <div id="emptyState" class="empty hidden">No devices match the current filters.</div>
+        </section>
+      </div>
 
-      <section class="table-shell">
-        <table>
-          <thead>
-            <tr>
-              <th>Type</th>
-              <th>Name</th>
-              <th>Address</th>
-              <th>Signal</th>
-              <th>Details</th>
-              <th>Status</th>
-              <th>Last Seen</th>
-              <th>Hits</th>
-            </tr>
-          </thead>
-          <tbody id="deviceRows"></tbody>
-        </table>
-        <div id="emptyState" class="empty hidden">No devices match current filters.</div>
-      </section>
-
-      <section class="router-shell hidden" id="routerView">
-        <p class="router-message" id="routerMessage">Connecting to the router...</p>
-        <div class="router-content" id="routerContent"></div>
-      </section>
-
-      <section class="security-shell hidden" id="securityView">
-        <p class="security-summary" id="securitySummary"></p>
-        <div class="security-list" id="securityList"></div>
-      </section>
-
-      <section class="proximity-shell hidden" id="proximityView">
-        <div class="proximity-list" id="proximityList"></div>
-      </section>
-
-      <section class="radar-shell hidden" id="radarView">
+      <section class="panel radar-shell hidden" data-view="radar">
         <div class="radar-wrap">
           <canvas id="radarCanvas" width="560" height="560"></canvas>
           <div class="radar-devices" id="radarDevices"></div>
         </div>
         <div class="radar-sidebar" id="radarSidebar"></div>
       </section>
+
+      <section class="panel hidden" data-view="security">
+        <p class="note" id="securitySummary"></p>
+        <div class="security-list" id="securityList"></div>
+      </section>
+
+      <div class="stack hidden" data-view="device">
+        <a class="text-link back-link" id="deviceBack" href="#devices">Back</a>
+        <p class="panel hidden" id="deviceMissing">This device is no longer listed. It may have left, or the dashboard is still scanning.</p>
+        <div class="stack" id="devicePanels">
+          <section class="panel">
+            <div class="device-title" id="deviceTitle"></div>
+            <p class="note" id="deviceSeen"></p>
+          </section>
+          <div id="deviceAlert"></div>
+          <section class="panel" id="deviceRouterPanel">
+            <h3>Connection and internet use</h3>
+            <div id="deviceRouter"></div>
+          </section>
+          <section class="panel">
+            <h3>Details</h3>
+            <div id="deviceFacts"></div>
+          </section>
+        </div>
+      </div>
 
       <footer class="footnote" id="scannerState"></footer>
     </main>
