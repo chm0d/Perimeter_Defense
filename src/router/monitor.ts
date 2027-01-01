@@ -140,7 +140,7 @@ export class RouterMonitor {
     if (typeof value !== "string" || !value) {
       const code = String(result?.error_status ?? "");
       const error = new SignInRejectedError(
-        `${SIGN_IN_ERRORS[code] ?? `The router did not accept the sign-in${code ? ` (code ${code})` : ""}.`} Run ./radioscope router-login to try again.`,
+        `${SIGN_IN_ERRORS[code] ?? `The router did not accept the sign-in${code ? ` (code ${code})` : ""}.`} Run ./perimeter-defense router-login to try again.`,
       );
       this.rejected = { account, error };
       throw error;

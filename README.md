@@ -1,6 +1,6 @@
-# Wi-Fi + Bluetooth Local Dashboard
+# Perimeter Defense
 
-Local real-time dashboard for nearby Wi-Fi and Bluetooth devices with fast UI updates.
+Local real-time dashboard for the Wi-Fi, Bluetooth and network devices around you, with security alerts and ASUS router statistics.
 
 ## Stack
 
@@ -15,9 +15,9 @@ Local real-time dashboard for nearby Wi-Fi and Bluetooth devices with fast UI up
 ## Run
 
 ```bash
-./radioscope start     # start in the background
-./radioscope stop      # stop it
-./radioscope status    # is it running, and where?
+./perimeter-defense start     # start in the background
+./perimeter-defense stop      # stop it
+./perimeter-defense status    # is it running, and where?
 ```
 
 Also available: `restart` and `logs`. The first start installs dependencies, and on macOS compiles the scanners (needs the Xcode command line tools) and asks for Location access.
@@ -43,10 +43,10 @@ For development, `npm install` and then `npm run dev` runs it in the foreground.
 ## ASUS router statistics
 
 ```bash
-./radioscope router-login    # connect; asks for the router's admin password
-./radioscope router-forget   # remove the connection and the saved password
-./radioscope router-share    # print a one-time link that lets another device see the tab
-./radioscope router-unshare  # limit it to this computer again
+./perimeter-defense router-login    # connect; asks for the router's admin password
+./perimeter-defense router-forget   # remove the connection and the saved password
+./perimeter-defense router-share    # print a one-time link that lets another device see the tab
+./perimeter-defense router-unshare  # limit it to this computer again
 ```
 
 The Router tab then shows internet traffic, router load, internet use per device and app, connection health, security settings, mesh units, networks and connected devices. It is only available on the Mac running the dashboard, and on devices you allow with `router-share`. Those remember the permission in their browser for a year. The dashboard uses plain HTTP, so only share on a network you trust.
@@ -98,9 +98,9 @@ This writes `data/oui.tsv`. You can also set a custom path with `OUI_DB_PATH=/pa
 
 - Browser-only discovery is not used; scanning is done via local OS tools.
 - Discovery quality depends on platform permissions and hardware support.
-- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `./radioscope start` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
+- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `./perimeter-defense start` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
 - A device using both classic Bluetooth and BLE can appear twice, because macOS gives BLE devices random IDs instead of addresses.
-- If the Network tab is empty on macOS, check which Node you use (`./radioscope` picks a working one automatically): Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
+- If the Network tab is empty on macOS, check which Node you use (`./perimeter-defense` picks a working one automatically): Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
 - Network discovery covers private IPv4 networks this computer is directly on (only the surrounding /24 if larger than a /22). It cannot see guest networks, other VLANs, or devices that are asleep or isolated by the router. Devices can stay listed for some minutes after they leave.
 - Distances are rough estimates from signal strength. Radar angles are arbitrary.
 - 6GHz channel numbers overlap with other bands. The band is exact when the scanner reports it or the frequency, and a best guess otherwise.

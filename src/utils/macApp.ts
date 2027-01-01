@@ -9,7 +9,7 @@ import { runCommand } from "./command";
  * `open` does not pass on exit codes, so missing output is treated as failure.
  */
 export async function runMacApp(app: string, timeoutMs: number, openCommand = "open"): Promise<string> {
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "radioscope-"));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), "perimeter-defense-"));
   const stdoutFile = path.join(dir, "stdout");
   const stderrFile = path.join(dir, "stderr");
   const read = (file: string) => fs.readFile(file, "utf8").catch(() => "");

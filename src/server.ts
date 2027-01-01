@@ -85,7 +85,7 @@ app.post("/api/security/trust", express.json(), (req, res) => {
 app.get("/pair/:code", (req, res) => {
   const token = pairedDevices.redeem(req.params.code, Date.now());
   if (!token) {
-    res.status(403).type("text").send("This link has expired or was already used. Run ./radioscope router-share again for a new one.");
+    res.status(403).type("text").send("This link has expired or was already used. Run ./perimeter-defense router-share again for a new one.");
     return;
   }
   res.setHeader("Set-Cookie", PairedDevices.cookie(token));
@@ -100,7 +100,7 @@ function mayViewRouter(req: http.IncomingMessage): boolean {
 async function sendRouterData(req: express.Request, res: express.Response, read: () => Promise<unknown>): Promise<void> {
   if (!mayViewRouter(req)) {
     res.status(403).json({
-      error: "This device is not allowed to see router statistics. To allow it, run ./radioscope router-share on the computer running the dashboard, then open the link it prints here.",
+      error: "This device is not allowed to see router statistics. To allow it, run ./perimeter-defense router-share on the computer running the dashboard, then open the link it prints here.",
     });
     return;
   }
