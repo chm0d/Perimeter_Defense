@@ -1,7 +1,7 @@
 import http from "node:http";
 import path from "node:path";
 import express from "express";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 import { config } from "./config";
 import { discoverDevices } from "./discovery";
 import { DeviceRegistry } from "./registry";
@@ -63,8 +63,8 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
-app.get("/api/snapshot", (_req, res) => {
-  const { type: _type, ...snapshot } = snapshotPayload();
+app.get("/api/snapshot", (req, res) => {
+  const { type: _type, ...snapshot } = snapshotPayload(mayViewRouter(req));
   res.json(snapshot);
 });
 
@@ -92,39 +92,49 @@ app.get("/pair/:code", (req, res) => {
   res.redirect("/#router");
 });
 
-app.get("/api/router", async (req, res) => {
+function mayViewRouter(req: http.IncomingMessage): boolean {
   const paired = pairedDevices.isPaired(req.headers.cookie);
-  if (!canViewRouter(req.socket.remoteAddress, req.headers.origin, req.headers.host, paired)) {
+  return canViewRouter(req.socket.remoteAddress, req.headers.origin, req.headers.host, paired);
+}
+
+async function sendRouterData(req: express.Request, res: express.Response, read: () => Promise<unknown>): Promise<void> {
+  if (!mayViewRouter(req)) {
     res.status(403).json({
       error: "This device is not allowed to see router statistics. To allow it, run ./radioscope router-share on the computer running the dashboard, then open the link it prints here.",
     });
     return;
   }
   try {
-    res.json(await router.status());
+    res.json(await read());
   } catch (error) {
     const configured = !(error instanceof NotConfiguredError);
     res.status(configured ? 502 : 404).json({ configured, error: (error as Error).message });
   }
-});
-
-function broadcast(payload: DeltaPayload | SnapshotPayload): void {
-  const encoded = JSON.stringify(payload);
-  for (const client of wss.clients) {
-    if (client.readyState === client.OPEN) {
-      client.send(encoded);
-    }
-  }
 }
 
-function snapshotPayload(now = Date.now()): SnapshotPayload {
+app.get("/api/router", (req, res) => sendRouterData(req, res, () => router.status()));
+
+app.get("/api/router/details", (req, res) =>
+  sendRouterData(req, res, async () => {
+    const details = await router.details();
+    const host = accounts.load()?.host;
+    const now = Date.now();
+    if (host && security.observeRouter(host, details.settings, now)) emitDelta([], [], now);
+    return details;
+  }),
+);
+
+/** Live connections whose viewer may see the router, and so alerts about its settings. */
+const routerViewers = new WeakSet<WebSocket>();
+
+function snapshotPayload(showRouter: boolean, now = Date.now()): SnapshotPayload {
   return {
     type: "snapshot",
     generatedAt: now,
     devices: registry.getSnapshot(),
     stats: registry.getStats(now),
     scanners: scannerStates,
-    security: security.status(now),
+    security: security.status(now, { router: showRouter }),
   };
 }
 
@@ -133,15 +143,20 @@ function emitDelta(keys: string[], removedKeys: string[], now: number): void {
     return;
   }
 
-  broadcast({
+  const payload: Omit<DeltaPayload, "security"> = {
     type: "delta",
     generatedAt: now,
     updates: registry.getByKeys(keys),
     removedKeys,
     stats: registry.getStats(now),
     scanners: scannerStates,
-    security: security.status(now),
-  });
+  };
+  const encode = (showRouter: boolean) => JSON.stringify({ ...payload, security: security.status(now, { router: showRouter }) });
+  const full = encode(true);
+  const limited = encode(false);
+  for (const client of wss.clients) {
+    if (client.readyState === client.OPEN) client.send(routerViewers.has(client) ? full : limited);
+  }
 }
 
 type Scanner = () => Promise<{ devices: ScanResult[]; state: ScannerState }>;
@@ -196,13 +211,14 @@ function ageOnlyTick(): void {
   }
 }
 
-wss.on("connection", (socket) => {
-  socket.send(JSON.stringify(snapshotPayload()));
+wss.on("connection", (socket, req) => {
+  if (mayViewRouter(req)) routerViewers.add(socket);
+  socket.send(JSON.stringify(snapshotPayload(routerViewers.has(socket))));
 
   socket.on("message", (rawMessage) => {
     const message = rawMessage.toString();
     if (message === "snapshot") {
-      socket.send(JSON.stringify(snapshotPayload()));
+      socket.send(JSON.stringify(snapshotPayload(routerViewers.has(socket))));
     }
   });
 });

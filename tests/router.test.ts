@@ -74,6 +74,7 @@ describe("router session", () => {
   let token: string;
   let requests: string[];
   let sparse: boolean;
+  let analyzer: string;
   const PASSWORD = "p@ss&word=1";
 
   beforeAll(async () => {
@@ -93,10 +94,19 @@ describe("router session", () => {
         }
         if (req.headers.cookie !== `asus_token=${token}`) return res.end('{"error_status":"2"}');
         if (req.url === "/Logout.asp") { logouts++; token = ""; return res.end(""); }
+        if (req.url === "/ajax_coretmp.asp") return res.end('curr_cpuTemp = "63.5";');
+        if (req.url?.startsWith("/getWanTraffic.asp")) {
+          const query = new URL(req.url, "https://router").searchParams;
+          if (query.get("mode") === "detail") return res.end('array_statistics = [["Netflix", 1, 50]];');
+          return res.end(query.get("client") === "all" ? "array_statistics = [[10, 100]];" : "array_statistics = [[4, 60]];");
+        }
         // Like the real router, treat a bare ";" as the end of the field
         const hook = new URLSearchParams(body.split(";")[0]).get("hook") ?? "";
         if (!hook.includes(";") && hook.includes("cpu_usage")) return res.end('{"cpu_usage":{}}');
         if (!hook.includes(";") && hook.includes("productid")) return res.end('{"productid":"XT9"}');
+        if (hook.includes("syslog")) return res.end("no log");
+        if (hook.includes("fw_enable_x")) return res.end(JSON.stringify({ fw_enable_x: "0", bwdpi_db_enable: analyzer }));
+        if (hook.includes("get_wan_lan_status")) return res.end('{"get_wan_lan_status":{"portSpeed":{"WAN 0":"G"}}}');
         if (sparse && /netdev|productid/.test(hook)) return res.end("{}");
         if (hook.includes("uptime")) return res.end('{"uptime":Fri(100 secs since boot)}');
         if (hook.includes("get_clientlist")) return res.end('{"get_clientlist":{"A0:00:00:00:00:02":{"mac":"A0:00:00:00:00:02","name":"nas","isOnline":"1","isWL":"0"}}}');
@@ -109,7 +119,7 @@ describe("router session", () => {
     port = (server.address() as AddressInfo).port;
   });
   afterAll(() => void server.close());
-  beforeEach(() => { logins = 0; logouts = 0; token = ""; requests = []; sparse = false; });
+  beforeEach(() => { logins = 0; logouts = 0; token = ""; requests = []; sparse = false; analyzer = "1"; });
 
   const monitorFor = async (password = PASSWORD, fingerprint?: string) => {
     const account = { host: "127.0.0.1", port, username: "admin", fingerprint: fingerprint ?? (await readFingerprint("127.0.0.1", port)) };
@@ -133,9 +143,40 @@ describe("router session", () => {
     expect(status.unavailable).toEqual(["Wi-Fi networks", "internet status", "memory", "traffic", "mesh units"]);
   });
 
+  test("reports usage, health and settings", async () => {
+    const details = await (await monitorFor()).details();
+    expect(details).toMatchObject({
+      temperatureC: 64,
+      ports: [{ name: "WAN", mbps: 1000 }],
+      usage: {
+        enabled: true,
+        total: { downBytes: 100, upBytes: 10 },
+        devices: [{ mac: "A0:00:00:00:00:02", name: "nas", downBytes: 60, upBytes: 4 }],
+        apps: [{ name: "Netflix", downBytes: 50, upBytes: 1 }],
+      },
+    });
+    expect(details.settings.find((s) => s.id === "firewall")).toMatchObject({ value: "Off", known: true });
+    expect(details.unavailable).toEqual(["reconnections"]);
+  });
+
+  test("does not ask for usage when Traffic Analyzer is off", async () => {
+    analyzer = "0";
+    const { usage } = await (await monitorFor()).details();
+    expect(usage).toEqual({ enabled: false, devices: [], apps: [] });
+    expect(requests.join()).not.toContain("getWanTraffic");
+  });
+
+  test("status and details opened together share one sign-in", async () => {
+    const monitor = await monitorFor();
+    await Promise.all([monitor.status(), monitor.details()]);
+    expect(logins).toBe(1);
+  });
+
   test("only ever reads: no settings endpoints and no Wi-Fi passwords", async () => {
-    await (await monitorFor()).status();
-    expect(requests.every((r) => /^(POST \/(login|appGet)\.cgi )/.test(r))).toBe(true);
+    const monitor = await monitorFor();
+    await monitor.status();
+    await monitor.details();
+    expect(requests.every((r) => /^(POST \/(login|appGet)\.cgi |GET \/(getWanTraffic|ajax_coretmp)\.asp)/.test(r))).toBe(true);
     expect(requests.join()).not.toMatch(/psk|passwd|apply/i);
   });
 

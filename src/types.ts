@@ -40,7 +40,7 @@ export interface ScannerState {
 
 export interface SecurityAlert {
   id: string;
-  kind: "router-changed" | "weaker-wifi" | "unfamiliar-ap" | "new-device";
+  kind: "router-changed" | "router-setting" | "weaker-wifi" | "unfamiliar-ap" | "new-device";
   severity: "high" | "medium" | "notice";
   title: string;
   detail: string;
@@ -92,6 +92,8 @@ export interface RouterNode {
   firmware: string;
   updateAvailable: boolean;
   radios: { label: string; bssid: string }[];
+  /** Signal of its wireless link to the main router. */
+  uplinkRssi?: number;
 }
 
 export interface RouterClient {
@@ -127,5 +129,50 @@ export interface RouterStatus {
   nodes: RouterNode[];
   clients: RouterClient[];
   /** Parts the router did not provide in a form we understand. */
+  unavailable: string[];
+}
+
+export interface RouterPort {
+  name: string;
+  /** Undefined if the router reported something we do not know. */
+  connected?: boolean;
+  mbps?: number;
+}
+
+export interface RouterRisk {
+  id: string;
+  severity: SecurityAlert["severity"];
+  title: string;
+  detail: string;
+}
+
+export interface RouterSetting {
+  id: string;
+  label: string;
+  value: string;
+  known: boolean;
+  risks: RouterRisk[];
+}
+
+export interface Transferred {
+  downBytes: number;
+  upBytes: number;
+}
+
+/** Figures that change slowly or are costly for the router to collect. */
+export interface RouterDetails {
+  generatedAt: number;
+  temperatureC?: number;
+  ports: RouterPort[];
+  settings: RouterSetting[];
+  /** Devices that often had to rejoin the main router's Wi-Fi in the last 24 hours. */
+  reconnecting: { mac: string; name: string; count: number; lastAt: string }[];
+  /** The last 24 hours, collected by the router's Traffic Analyzer if that is on. */
+  usage: {
+    enabled?: boolean;
+    total?: Transferred;
+    devices: ({ mac: string; name: string } & Transferred)[];
+    apps: ({ name: string } & Transferred)[];
+  };
   unavailable: string[];
 }

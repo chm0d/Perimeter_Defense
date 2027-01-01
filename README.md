@@ -49,10 +49,12 @@ For development, `npm install` and then `npm run dev` runs it in the foreground.
 ./radioscope router-unshare  # limit it to this computer again
 ```
 
-The Router tab then shows internet traffic, router load, mesh units, networks and connected devices. It is only available on the Mac running the dashboard, and on devices you allow with `router-share`. Those remember the permission in their browser for a year. The dashboard uses plain HTTP, so only share on a network you trust.
+The Router tab then shows internet traffic, router load, internet use per device and app, connection health, security settings, mesh units, networks and connected devices. It is only available on the Mac running the dashboard, and on devices you allow with `router-share`. Those remember the permission in their browser for a year. The dashboard uses plain HTTP, so only share on a network you trust.
 
 - It only reads data, through the same interface as the ASUS app. That interface is not documented by ASUS and varies by firmware.
 - The password is stored in the macOS Keychain and sent over HTTPS, and only if the router's certificate is still the one seen at login.
+- Use per device and app comes from the router's Traffic Analyzer, if you have turned that on (it shares data with Trend Micro). Use, health and security settings are refreshed every five minutes.
+- Connection health lists devices that rejoined the main router's Wi-Fi 10 or more times in the last 24 hours. The log of other mesh units is not included.
 - It is signed in only while the Router tab is open, and for a minute after. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
 
 ## Security alerts
@@ -66,6 +68,8 @@ The Security tab flags:
 For the first 10 minutes on a network, everything present is accepted as normal (`SECURITY_LEARNING_MS`). Alerts stay until you mark them as expected, which only works on the computer running the dashboard. What it has learned is kept in `data/security.json` (`SECURITY_FILE`); delete that file to start over.
 
 These are hints, not proof, and no alerts does not mean the network is safe. It does not inspect traffic, and cannot tell whether something already present during learning is malicious.
+
+Risky router settings are flagged too: firewall off, remote administration, port forwards, DMZ, SSH from the internet, Telnet, VPN servers, UPnP and WPS. They are only checked while the Router tab is open, disappear once switched off, and are shown only to devices that may see the Router tab.
 
 ## Validate
 

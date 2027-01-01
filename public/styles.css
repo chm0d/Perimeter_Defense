@@ -398,7 +398,7 @@ tbody tr:hover { background: var(--surface-2); }
 }
 .router-message { font-size: 0.85rem; line-height: 1.5; }
 .router-message:empty { display: none; }
-.router-content { display: grid; gap: 20px; }
+.router-content { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
 /* Nine tiles: one row, or three rows of three, so none is left on its own */
 .router-facts { display: grid; grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px; }
 .router-fact { padding: 12px 10px; border-radius: var(--radius-sm); background: var(--surface-2); }
@@ -413,6 +413,9 @@ tbody tr:hover { background: var(--surface-2); }
 }
 .router-section h3 { margin-bottom: 8px; font-size: 0.92rem; font-weight: 500; }
 .router-table { overflow-x: auto; }
+.router-table .compact { min-width: 0; }
+.router-note { font-size: 0.85rem; line-height: 1.5; }
+.router-flag { color: var(--amber); }
 
 /* ---- Security view ---- */
 .tab-count {

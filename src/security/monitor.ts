@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import type { ScanResult, SecurityAlert, SecurityStatus } from "../types";
+import type { RouterSetting, ScanResult, SecurityAlert, SecurityStatus } from "../types";
 import { lookupVendorByMac } from "../utils/vendor";
 
 type KnownNetwork = { security: number; bssids: string[] };
@@ -11,12 +11,15 @@ type State = {
   /** "ip mac" pairs, so that several networks can use the same router IP. */
   routers: string[];
   networks: Record<string, KnownNetwork>;
+  /** Risky router settings that were accepted. */
+  settings: string[];
   alerts: StoredAlert[];
 };
 
 type Trust =
   | { device: string }
   | { router: string }
+  | { setting: string }
   | { ssid: string; bssid: string; security: number };
 
 type StoredAlert = SecurityAlert & { trust: Trust };
@@ -28,7 +31,7 @@ const SECURED = 2;
 const MAX_NOTICES = 200;
 
 function emptyState(): State {
-  return { devices: [], routers: [], networks: {}, alerts: [] };
+  return { devices: [], routers: [], networks: {}, settings: [], alerts: [] };
 }
 
 /** Higher is stronger. WPA2 and WPA3 count as equal: many routers offer both. */
@@ -158,6 +161,25 @@ export class SecurityMonitor {
     });
   }
 
+  /** Flags risky settings of a router, and forgets them once they are switched off. */
+  observeRouter(router: string, settings: RouterSetting[], now: number): boolean {
+    return this.update(() => {
+      for (const { id, risks, known } of settings) {
+        if (!known) continue;
+        const prefix = `${router} ${id} `;
+        const current = new Set(risks.map((risk) => prefix + risk.id));
+        const isGone = (key: string) => key.startsWith(prefix) && !current.has(key);
+        this.state.settings = this.state.settings.filter((key) => !isGone(key));
+        this.state.alerts = this.state.alerts.filter(({ trust }) => !("setting" in trust && isGone(trust.setting)));
+        for (const { id: riskId, ...risk } of risks) {
+          const key = prefix + riskId;
+          if (this.state.settings.includes(key)) continue;
+          this.raise({ id: `router-setting ${key}`, kind: "router-setting", ...risk, trust: { setting: key } }, now);
+        }
+      }
+    });
+  }
+
   /** Accepts what an alert is about as normal, and removes it. */
   trust(id: string): boolean {
     const alert = this.state.alerts.find((candidate) => candidate.id === id);
@@ -166,16 +188,19 @@ export class SecurityMonitor {
       const { trust } = alert;
       if ("device" in trust) this.state.devices.push(trust.device);
       else if ("router" in trust) this.state.routers.push(trust.router);
+      else if ("setting" in trust) this.state.settings.push(trust.setting);
       else this.learnNetwork(trust.ssid, trust.bssid, trust.security);
       this.state.alerts = this.state.alerts.filter((other) => other !== alert);
     });
     return true;
   }
 
-  status(now: number): SecurityStatus {
+  /** Router settings are left out for viewers who may not see the router. */
+  status(now: number, show = { router: true }): SecurityStatus {
     return {
       learningUntil: this.isLearning(now) ? this.state.learningUntil : undefined,
       alerts: this.state.alerts
+        .filter((alert) => show.router || alert.kind !== "router-setting")
         .map(({ trust: _internal, ...alert }) => alert)
         .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity] || b.firstSeen - a.firstSeen),
     };

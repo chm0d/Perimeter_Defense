@@ -5,7 +5,7 @@ import { describe, expect, test } from "vitest";
 import { SecurityMonitor } from "../src/security/monitor";
 import { parseDefaultGateway } from "../src/security/gateway";
 import { isLocalRequest } from "../src/security/access";
-import type { ScanResult } from "../src/types";
+import type { RouterSetting, ScanResult } from "../src/types";
 
 const MIN = 60_000;
 const LEARNING = 10 * MIN;
@@ -141,6 +141,49 @@ test("lists the most severe alerts first", () => {
   monitor.observeNetwork([...home, device(9)], GATEWAY, 11 * MIN);
   monitor.observeWifi([ap("99:88:77:00:00:01", "Home", "open")], 11 * MIN);
   expect(kinds(monitor)).toEqual(["high:weaker-wifi", "notice:new-device"]);
+});
+
+describe("router settings", () => {
+  const setting = (risk: boolean, known = true): RouterSetting => ({
+    id: "dmz", label: "DMZ", value: "x", known,
+    risks: risk ? [{ id: "dmz 1", severity: "high", title: "DMZ is on", detail: "d" }] : [],
+  });
+  const ROUTER = "AA:BB";
+
+  test("alert until switched off, and again if switched back on", () => {
+    const monitor = new SecurityMonitor({ learningMs: LEARNING });
+    monitor.observeRouter(ROUTER, [setting(true)], 0);
+    expect(kinds(monitor)).toEqual(["high:router-setting"]);
+    monitor.trust(monitor.status(0).alerts[0]!.id);
+    monitor.observeRouter(ROUTER, [setting(true)], 1);
+    expect(kinds(monitor)).toEqual([]);
+    monitor.observeRouter(ROUTER, [setting(false)], 2);
+    monitor.observeRouter(ROUTER, [setting(true)], 3);
+    expect(kinds(monitor)).toEqual(["high:router-setting"]);
+    monitor.observeRouter(ROUTER, [setting(false)], 4);
+    expect(kinds(monitor)).toEqual([]);
+  });
+
+  test("an unreadable setting neither raises nor clears an alert", () => {
+    const monitor = new SecurityMonitor({ learningMs: LEARNING });
+    monitor.observeRouter(ROUTER, [setting(true)], 0);
+    monitor.observeRouter(ROUTER, [setting(false, false)], 1);
+    expect(kinds(monitor)).toEqual(["high:router-setting"]);
+  });
+
+  test("another router does not clear them", () => {
+    const monitor = new SecurityMonitor({ learningMs: LEARNING });
+    monitor.observeRouter(ROUTER, [setting(true)], 0);
+    monitor.observeRouter("CC:DD", [setting(false)], 1);
+    expect(kinds(monitor)).toEqual(["high:router-setting"]);
+  });
+
+  test("are left out for devices that may not see the router", () => {
+    const monitor = learned();
+    monitor.observeNetwork([...home, device(9)], GATEWAY, 11 * MIN);
+    monitor.observeRouter(ROUTER, [setting(true)], 12 * MIN);
+    expect(monitor.status(12 * MIN, { router: false }).alerts.map((a) => a.kind)).toEqual(["new-device"]);
+  });
 });
 
 describe("saved state", () => {

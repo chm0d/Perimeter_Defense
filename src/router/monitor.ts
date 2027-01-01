@@ -1,18 +1,28 @@
-import type { RouterStatus } from "../types";
+import type { RouterDetails, RouterStatus } from "../types";
 import { type Endpoint, request } from "./connection";
-import { NETWORK_SETTINGS, cpuPercent, parseClients, parseNetworks, parseNodes, parseUptime, toNumber, trafficRate } from "./parse";
+import {
+  NETWORK_SETTINGS, SECURITY_SETTINGS, cpuPercent, parseApps, parseClientNames, parseClients, parseHourly, parseNetworks,
+  parseNodes, parsePorts, parseReconnects, parseSettings, parseTemperature, parseUptime, toNumber, trafficRate,
+} from "./parse";
 
 export type RouterAccount = Endpoint & { username: string };
 
 export class NotConfiguredError extends Error {}
 class SignInRejectedError extends Error {}
-class SessionEndedError extends Error {}
+class SessionEndedError extends Error {
+  constructor(readonly token: string) {
+    super("The router ended the session.");
+  }
+}
 
 type Counters = { at: number; cpu: unknown; received?: number; sent?: number };
 
 // The router only offers its data interface to clients that identify as the ASUS app
 const USER_AGENT = "asusrouter-Android-DUTUtil-1.0.0.245";
 const SIGN_OUT_AFTER_IDLE_MS = 60_000;
+/** Collecting details takes dozens of requests. */
+const DETAILS_CACHE_MS = 5 * 60_000;
+const MAX_USAGE_DEVICES = 100;
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   "3": "The router rejected the username or password.",
@@ -31,6 +41,9 @@ export class RouterMonitor {
   private previous?: Counters;
   private cached?: { at: number; status: RouterStatus };
   private pending?: Promise<RouterStatus>;
+  private cachedDetails?: RouterDetails;
+  private pendingDetails?: Promise<RouterDetails>;
+  private signingIn?: { account: RouterAccount; token: Promise<string> };
   private idleTimer?: NodeJS.Timeout;
 
   constructor(
@@ -44,13 +57,29 @@ export class RouterMonitor {
 
   /** The latest status. Simultaneous callers share one round of requests. */
   async status(): Promise<RouterStatus> {
+    const account = this.use();
+    if (this.cached && Date.now() - this.cached.at < this.options.cacheMs) return this.cached.status;
+    this.pending ??= this.refresh(account).finally(() => (this.pending = undefined));
+    return this.pending;
+  }
+
+  /** Slower figures: usage, connection health and security settings. */
+  async details(): Promise<RouterDetails> {
+    const account = this.use();
+    if (this.cachedDetails && Date.now() - this.cachedDetails.generatedAt < DETAILS_CACHE_MS) return this.cachedDetails;
+    this.pendingDetails ??= this.inSession(() => this.readDetails(account))
+      .then((details) => (this.cachedDetails = details))
+      .finally(() => (this.pendingDetails = undefined));
+    return this.pendingDetails;
+  }
+
+  /** Returns the account, and keeps the session open a little longer. */
+  private use(): RouterAccount {
     clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => void this.signOut(), SIGN_OUT_AFTER_IDLE_MS).unref();
     const account = this.options.account();
     if (!account) throw new NotConfiguredError("No router is set up.");
-    if (this.cached && Date.now() - this.cached.at < this.options.cacheMs) return this.cached.status;
-    this.pending ??= this.refresh(account).finally(() => (this.pending = undefined));
-    return this.pending;
+    return account;
   }
 
   async signOut(): Promise<void> {
@@ -58,27 +87,44 @@ export class RouterMonitor {
     const token = this.token;
     this.token = undefined;
     this.cached = undefined;
+    this.cachedDetails = undefined;
     this.previous = undefined;
     if (!token) return;
     await request(token.account, { method: "GET", path: "/Logout.asp", headers: this.headers(token.value) }).catch(() => {});
   }
 
   private async refresh(account: RouterAccount): Promise<RouterStatus> {
-    let status: RouterStatus;
-    try {
-      status = await this.read(account);
-    } catch (error) {
-      if (!(error instanceof SessionEndedError)) throw error;
-      // Expired, or someone else signed in
-      this.token = undefined;
-      status = await this.read(account);
-    }
+    const status = await this.inSession(() => this.read(account));
     this.cached = { at: Date.now(), status };
     return status;
   }
 
-  private async signIn(account: RouterAccount): Promise<string> {
-    if (this.token?.account === account) return this.token.value;
+  private async inSession<T>(read: () => Promise<T>): Promise<T> {
+    try {
+      return await read();
+    } catch (error) {
+      if (!(error instanceof SessionEndedError)) throw error;
+      // Expired, or someone else signed in
+      if (this.token?.value === error.token) this.token = undefined;
+      return read();
+    }
+  }
+
+  private signIn(account: RouterAccount): Promise<string> {
+    if (this.token?.account === account) return Promise.resolve(this.token.value);
+    // Status and details start together, and a second sign-in would end the first
+    if (this.signingIn?.account !== account) {
+      const attempt = { account, token: this.requestToken(account) };
+      this.signingIn = attempt;
+      const done = () => {
+        if (this.signingIn === attempt) this.signingIn = undefined;
+      };
+      attempt.token.then(done, done);
+    }
+    return this.signingIn.token;
+  }
+
+  private async requestToken(account: RouterAccount): Promise<string> {
     // Repeating a wrong password would lock the user out of their own router
     if (this.rejected?.account === account) throw this.rejected.error;
 
@@ -121,10 +167,61 @@ export class RouterMonitor {
       // Must be escaped: the router drops everything after a bare ";"
       body: new URLSearchParams({ hook: hooks.join(";") }).toString(),
     });
-    if (parseJson(answer)?.error_status !== undefined || answer.includes("Main_Login.asp")) {
-      throw new SessionEndedError("The router ended the session.");
-    }
+    return this.checkSession(answer, token);
+  }
+
+  private async getPage(account: RouterAccount, path: string): Promise<string> {
+    const token = await this.signIn(account);
+    return this.checkSession(await request(account, { method: "GET", path, headers: this.headers(token) }), token);
+  }
+
+  private checkSession(answer: string, token: string): string {
+    if (parseJson(answer)?.error_status !== undefined || answer.includes("Main_Login.asp")) throw new SessionEndedError(token);
     return answer;
+  }
+
+  private async readDetails(account: RouterAccount): Promise<RouterDetails> {
+    const now = Date.now();
+    const raw = parseJson(await this.ask(account, [...SECURITY_SETTINGS, "bwdpi_db_enable"].map((name) => `nvram_get(${name})`)));
+    const settings = parseSettings(raw);
+    const ports = parsePorts(parseJson(await this.ask(account, ["get_wan_lan_status()"]))?.get_wan_lan_status);
+    const temperatureC = parseTemperature(await this.getPage(account, "/ajax_coretmp.asp"));
+    const names = parseClientNames(parseJson(await this.ask(account, ["get_clientlist()"]))?.get_clientlist);
+    const reconnects = parseReconnects(await this.ask(account, ['nvram_dump("syslog.log","syslog.sh")']), now);
+    const analyzer = raw?.bwdpi_db_enable;
+    const usage = analyzer === "1"
+      ? await this.readUsage(account, names, now)
+      : { enabled: analyzer === undefined ? undefined : false, devices: [], apps: [] };
+
+    const missing: [string, boolean][] = [
+      ["security settings", settings.every((setting) => !setting.known)],
+      ["port speeds", ports.length === 0],
+      ["temperature", temperatureC === undefined],
+      ["reconnections", reconnects === undefined],
+      ["usage", usage.enabled === undefined || (usage.enabled && !usage.total)],
+    ];
+    return {
+      generatedAt: Date.now(),
+      temperatureC,
+      ports,
+      settings,
+      reconnecting: (reconnects ?? []).map((device) => ({ ...device, name: names.get(device.mac) ?? device.mac })),
+      usage,
+      unavailable: missing.filter(([, isMissing]) => isMissing).map(([label]) => label),
+    };
+  }
+
+  private async readUsage(account: RouterAccount, names: Map<string, string>, now: number): Promise<RouterDetails["usage"]> {
+    const ask = (client: string, mode: string) =>
+      this.getPage(account, `/getWanTraffic.asp?client=${encodeURIComponent(client)}&mode=${mode}&dura=24&date=${Math.floor(now / 1000)}`);
+    const total = parseHourly(await ask("all", "hour"));
+    const apps = parseApps(await ask("all", "detail"));
+    const devices: RouterDetails["usage"]["devices"] = [];
+    for (const [mac, name] of [...names].slice(0, MAX_USAGE_DEVICES)) {
+      const used = parseHourly(await ask(mac, "hour"));
+      if (used) devices.push({ mac, name, ...used });
+    }
+    return { enabled: true, total, devices, apps };
   }
 
   private async read(account: RouterAccount): Promise<RouterStatus> {
