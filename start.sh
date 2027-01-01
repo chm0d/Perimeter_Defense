@@ -23,31 +23,31 @@ if [ ! -d node_modules ]; then
     ok "Dependencies installed"
 fi
 
-# --- Compile Wi-Fi scanner (macOS) ---
+# --- Compile Swift scanners (macOS) ---
+compile_scanner() {
+    local name="$1"; shift
+    local src="$DIR/scripts/$name.swift" bin="$DIR/scripts/$name"
+    if [ ! -f "$bin" ] || [ "$src" -nt "$bin" ]; then
+        log "Compiling $name..."
+        swiftc -O "$@" "$src" -o "$bin" || fail "Failed to compile $name.swift"
+    fi
+    ok "$name ready"
+}
+
 if [[ "$(uname)" == "Darwin" ]]; then
-    SWIFT_SRC="$DIR/scripts/wifi-scan.swift"
-    SWIFT_BIN="$DIR/scripts/wifi-scan"
+    bash "$DIR/scripts/build-wifi-app.sh" || fail "Failed to build the Wi-Fi scanner"
+    ok "wifi-scan ready"
+    compile_scanner ble-scan -framework CoreBluetooth
 
-    if [ -f "$SWIFT_SRC" ]; then
-        if [ ! -f "$SWIFT_BIN" ] || [ "$SWIFT_SRC" -nt "$SWIFT_BIN" ]; then
-            log "Compiling CoreWLAN Wi-Fi scanner..."
-            swiftc -O -framework CoreWLAN -framework CoreLocation "$SWIFT_SRC" -o "$SWIFT_BIN" \
-                || fail "Failed to compile wifi-scan.swift"
-            ok "Wi-Fi scanner compiled"
-        else
-            ok "Wi-Fi scanner binary up to date"
-        fi
+    log "Checking Location access (click Allow if macOS asks)..."
+    LOCATION_RESULT="$(mktemp)"
+    open -W -n --stdout "$LOCATION_RESULT" "$DIR/scripts/RadioScope Wi-Fi.app" --args --request-location || true
+    if [ "$(cat "$LOCATION_RESULT")" = "authorized" ]; then
+        ok "Location access granted"
+    else
+        warn "No Location access: Wi-Fi names and addresses will be hidden"
     fi
-
-    # Test scanner
-    if [ -f "$SWIFT_BIN" ]; then
-        COUNT=$("$SWIFT_BIN" 2>/dev/null | python3 -c "import json,sys; print(len(json.load(sys.stdin)))" 2>/dev/null || echo "0")
-        if [ "$COUNT" -gt 0 ] 2>/dev/null; then
-            ok "Wi-Fi scanner working ($COUNT networks found)"
-        else
-            warn "Wi-Fi scanner returned 0 networks (Location Services may not be enabled)"
-        fi
-    fi
+    rm -f "$LOCATION_RESULT"
 
     # Check Bluetooth
     if system_profiler SPBluetoothDataType -json >/dev/null 2>&1; then
@@ -57,24 +57,22 @@ if [[ "$(uname)" == "Darwin" ]]; then
     fi
 fi
 
-# --- Kill existing instance on the same port ---
+# --- Stop a previous instance of this dashboard ---
 PORT="${PORT:-4020}"
-EXISTING=$(lsof -ti:"$PORT" 2>/dev/null || true)
-if [ -n "$EXISTING" ]; then
-    warn "Port $PORT in use (pid $EXISTING), stopping..."
-    kill -9 $EXISTING 2>/dev/null || true
-    # Wait until port is actually free (up to 5s)
-    for i in 1 2 3 4 5; do
-        if ! lsof -ti:"$PORT" >/dev/null 2>&1; then
-            break
-        fi
+# Listeners only: a plain port match would also include connected browsers
+for pid in $(lsof -nP -tiTCP:"$PORT" -sTCP:LISTEN 2>/dev/null || true); do
+    cwd="$(lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p')"
+    if [ "$cwd" != "$DIR" ]; then
+        fail "Port $PORT is used by another program (pid $pid). Set PORT to use a different one."
+    fi
+    warn "Stopping previous instance (pid $pid)..."
+    kill "$pid" 2>/dev/null || true
+    for _ in 1 2 3 4 5; do
+        kill -0 "$pid" 2>/dev/null || break
         sleep 1
     done
-    if lsof -ti:"$PORT" >/dev/null 2>&1; then
-        fail "Could not free port $PORT"
-    fi
-    ok "Port $PORT freed"
-fi
+    if kill -0 "$pid" 2>/dev/null; then fail "Could not stop pid $pid"; fi
+done
 
 # --- Start server ---
 echo ""

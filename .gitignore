@@ -4,4 +4,5 @@ dist
 coverage
 data/oui.tsv
 scripts/wifi-scan
+scripts/*.app
 scripts/ble-scan

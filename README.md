@@ -7,8 +7,9 @@ Local real-time dashboard for nearby Wi-Fi and Bluetooth devices with fast UI up
 - Backend: Node.js + TypeScript + Express + WebSocket
 - Frontend: static HTML/CSS/JS with incremental row updates
 - Scanners:
-  - Wi-Fi: `airport` (macOS), `nmcli` (Linux)
-  - Bluetooth: `blueutil` or `system_profiler` (macOS), `bluetoothctl` (Linux)
+  - Wi-Fi: CoreWLAN Swift helper, falling back to `airport` (macOS); `nmcli` (Linux)
+  - Bluetooth: CoreBluetooth Swift helper, `blueutil` and `system_profiler`, merged (macOS); `bluetoothctl` (Linux)
+  - Network: devices in the ARP table (`arp -a`)
   - Mock mode for hardware-free dev
 
 ## Run
@@ -18,15 +19,19 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:4020`.
+On macOS, `npm run launch` also compiles the Swift helpers (needs the Xcode command line tools) and asks for Location access.
+
+Open `http://localhost:4020`, or from another device on your network, the LAN address printed at startup.
 
 ## Environment
 
+- `HOST` default: `0.0.0.0` (anyone on your network can open the dashboard, without a login). `127.0.0.1` restricts it to this computer
 - `PORT` default: `4020`
-- `SCAN_INTERVAL_MS` default: `3000`
-- `STALE_AFTER_MS` default: `15000`
-- `LOST_AFTER_MS` default: `45000`
-- `PRUNE_LOST_AFTER_MS` default: `600000`
+- `SCAN_INTERVAL_MS` default: `3000` (pause between the end of a scan and the next one, per scanner)
+- `BLE_SCAN_DURATION_MS` default: `8000`
+- `STALE_AFTER_MS` default: `30000`
+- `LOST_AFTER_MS` default: `120000`
+- `PRUNE_LOST_AFTER_MS` default: `1800000`
 - `RSSI_WINDOW_SIZE` default: `5`
 - `MOCK_MODE=1` enables synthetic nearby devices
 
@@ -57,5 +62,10 @@ This writes `data/oui.tsv`. You can also set a custom path with `OUI_DB_PATH=/pa
 
 - Browser-only discovery is not used; scanning is done via local OS tools.
 - Discovery quality depends on platform permissions and hardware support.
-- Bluetooth nearby discovery on macOS is most accurate with `blueutil`; `system_profiler` fallback can be less complete.
+- macOS hides Wi-Fi names and addresses unless the scanner app, "RadioScope Wi-Fi", has Location access. `npm run launch` asks for it. Without it, networks are numbered by signal strength and cannot be tracked reliably.
+- A device using both classic Bluetooth and BLE can appear twice, because macOS gives BLE devices random IDs instead of addresses.
+- If the Network tab is empty on macOS, check which Node you use: Homebrew's build can get an empty ARP table where the one from nodejs.org or nvm works. Also allow your terminal in System Settings > Privacy & Security > Local Network.
+- The ARP table only lists devices this computer has talked to, and can keep them for some minutes after they leave.
+- Distances are rough estimates from signal strength. Radar angles are arbitrary.
+- 6GHz channel numbers overlap with other bands. The band is exact when the scanner reports it or the frequency, and a best guess otherwise.
 - Vendor names are derived from scanner output when available, or from `data/oui.tsv` by MAC OUI prefix.

@@ -1,8 +1,11 @@
+import { RADAR_MAX_METERS, estimateDistance, radarFraction } from "./signal.js";
+
 const socketUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`;
 
 const $ = (id) => document.getElementById(id);
 const connectionState = $("connectionState");
 const scannerState = $("scannerState");
+const scannerAlerts = $("scannerAlerts");
 const rowsRoot = $("deviceRows");
 const emptyState = $("emptyState");
 const statTotalSeen = $("statTotalSeen");
@@ -52,14 +55,9 @@ function detailLabel(device) {
     return [device.channel ? `Ch ${device.channel}` : "", device.band, device.security, device.vendor].filter(Boolean).join(" / ") || "-";
   }
   if (device.protocol === "network") {
-    return [device.metadata?.ip, device.metadata?.interface, device.vendor].filter(Boolean).join(" / ") || "-";
+    return [device.metadata?.ip, device.metadata?.interface, device.vendor, device.metadata?.privateMac ? "Private address" : ""].filter(Boolean).join(" / ") || "-";
   }
   return [device.vendor, device.deviceType, typeof device.connectable === "boolean" ? (device.connectable ? "Connectable" : "Passive") : ""].filter(Boolean).join(" / ") || "-";
-}
-
-function rssiToDistance(rssi) {
-  if (typeof rssi !== "number") return null;
-  return Math.pow(10, (-40 - rssi) / (10 * 2.7));
 }
 
 function distanceLabel(m) {
@@ -130,12 +128,31 @@ function updateStats(stats) {
   statNew.textContent = String(stats.newLast5Min ?? 0);
 }
 
+let shownAlerts = "";
+
+function renderScannerAlerts(scanners) {
+  // Scanners start out unhealthy with no error until their first scan finishes
+  const problems = scanners.filter((s) => s.lastError);
+  const key = JSON.stringify(problems.map((s) => [s.protocol, s.healthy, s.lastError]));
+  if (key === shownAlerts) return;
+  shownAlerts = key;
+  scannerAlerts.replaceChildren(...problems.map((s) => {
+    const alert = document.createElement("p");
+    alert.className = `scanner-alert ${s.healthy ? "degraded" : "failed"}`;
+    const label = { wifi: "Wi-Fi", bluetooth: "Bluetooth", network: "Network" }[s.protocol] ?? s.protocol;
+    alert.textContent = `${label} ${s.healthy ? "limited" : "unavailable"}: ${s.lastError}`;
+    return alert;
+  }));
+}
+
 function updateScannerState(scanners) {
   const parts = (scanners || []).map((s) => {
-    const st = s.healthy ? "ok" : "err";
+    const st = !s.healthy ? "err" : s.lastError ? "degraded" : "ok";
     return `${s.protocol}:${s.source}:${st}[${s.lastCount}]`;
   });
   scannerState.textContent = parts.join("  ") || "awaiting scan...";
+
+  renderScannerAlerts(scanners || []);
 
   const healthy = (scanners || []).filter((s) => s.healthy).length;
   if (healthy > 0) {
@@ -154,7 +171,8 @@ function bySort(key, list) {
   if (key === "name") return arr.sort((a, b) => a.name.localeCompare(b.name));
   if (key === "rssi") return arr.sort((a, b) => (b.rssiAvg ?? b.rssi ?? -999) - (a.rssiAvg ?? a.rssi ?? -999));
   if (key === "seenCount") return arr.sort((a, b) => b.seenCount - a.seenCount);
-  return arr.sort((a, b) => b.lastSeen - a.lastSeen);
+  // Devices from one scan share a timestamp; the name keeps their order steady
+  return arr.sort((a, b) => b.lastSeen - a.lastSeen || a.name.localeCompare(b.name));
 }
 
 function matchesFilters(device) {
@@ -169,92 +187,99 @@ function matchesFilters(device) {
 
 // ---- Canvas Radar ----
 
-let sweepAngle = 0;
+const RADAR_MARGIN_PX = 8;
+const RADAR_RINGS_METERS = [3, 6, 9, RADAR_MAX_METERS];
+const SWEEP_RADIANS_PER_MS = 0.0009;
+
 let radarAnimFrame = null;
 
-function drawRadar(ctx, w, h, deviceList) {
-  const cx = w / 2, cy = h / 2, r = Math.min(cx, cy) - 8;
-  const dpr = window.devicePixelRatio || 1;
+function radarRadius(size) {
+  return size / 2 - RADAR_MARGIN_PX;
+}
 
-  ctx.clearRect(0, 0, w, h);
+// The grid never changes, so it is drawn once and copied on every frame.
+function drawRadarGrid(size, dpr) {
+  const grid = document.createElement("canvas");
+  grid.width = grid.height = size * dpr;
+  const ctx = grid.getContext("2d");
+  ctx.scale(dpr, dpr);
+  const c = size / 2, r = radarRadius(size);
 
-  // Background
   ctx.fillStyle = "#0c1018";
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.arc(c, c, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Grid rings
-  const rings = [0.25, 0.5, 0.75, 1.0];
-  const labels = ["1m", "3m", "5m", "10m"];
-  ctx.strokeStyle = "rgba(34, 211, 167, 0.1)";
   ctx.lineWidth = 1;
-  for (let i = 0; i < rings.length; i++) {
-    const rr = r * rings[i];
+  ctx.font = "10px JetBrains Mono, monospace";
+  ctx.textAlign = "center";
+  for (const meters of RADAR_RINGS_METERS) {
+    const ringRadius = r * radarFraction(meters);
+    ctx.strokeStyle = "rgba(34, 211, 167, 0.1)";
     ctx.beginPath();
-    ctx.arc(cx, cy, rr, 0, Math.PI * 2);
+    ctx.arc(c, c, ringRadius, 0, Math.PI * 2);
     ctx.stroke();
-    // Label
     ctx.fillStyle = "rgba(34, 211, 167, 0.3)";
-    ctx.font = `${10 * dpr}px JetBrains Mono, monospace`;
-    ctx.textAlign = "center";
-    ctx.fillText(labels[i], cx, cy - rr + 13 * dpr);
+    ctx.fillText(`${meters}m${meters === RADAR_MAX_METERS ? "+" : ""}`, c, c - ringRadius + 13);
   }
 
-  // Cross lines
   ctx.strokeStyle = "rgba(34, 211, 167, 0.06)";
   ctx.beginPath();
-  ctx.moveTo(cx - r, cy); ctx.lineTo(cx + r, cy);
-  ctx.moveTo(cx, cy - r); ctx.lineTo(cx, cy + r);
+  ctx.moveTo(c - r, c); ctx.lineTo(c + r, c);
+  ctx.moveTo(c, c - r); ctx.lineTo(c, c + r);
   ctx.stroke();
 
-  // Sweep
-  const sweepGrad = ctx.createConicGradient(sweepAngle, cx, cy);
-  sweepGrad.addColorStop(0, "rgba(34, 211, 167, 0.12)");
-  sweepGrad.addColorStop(0.08, "rgba(34, 211, 167, 0.0)");
-  sweepGrad.addColorStop(1, "rgba(34, 211, 167, 0.0)");
-  ctx.fillStyle = sweepGrad;
+  for (const [radius, color] of [[6, "rgba(34, 211, 167, 0.2)"], [3, "#22d3a7"]]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(c, c, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  return grid;
+}
+
+function drawRadarFrame(ctx, grid, size, angle) {
+  const c = size / 2, r = radarRadius(size);
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(grid, 0, 0, size, size);
+
+  const sweep = ctx.createConicGradient(angle, c, c);
+  sweep.addColorStop(0, "rgba(34, 211, 167, 0.12)");
+  sweep.addColorStop(0.08, "rgba(34, 211, 167, 0.0)");
+  sweep.addColorStop(1, "rgba(34, 211, 167, 0.0)");
+  ctx.fillStyle = sweep;
   ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.arc(c, c, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // Sweep line
   ctx.strokeStyle = "rgba(34, 211, 167, 0.5)";
   ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(cx, cy);
-  ctx.lineTo(cx + r * Math.cos(sweepAngle), cy + r * Math.sin(sweepAngle));
+  ctx.moveTo(c, c);
+  ctx.lineTo(c + r * Math.cos(angle), c + r * Math.sin(angle));
   ctx.stroke();
-
-  // Center dot
-  ctx.fillStyle = "var(--green)";
-  ctx.beginPath();
-  ctx.arc(cx, cy, 3, 0, Math.PI * 2);
-  ctx.fillStyle = "#22d3a7";
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(cx, cy, 6, 0, Math.PI * 2);
-  ctx.fillStyle = "rgba(34, 211, 167, 0.2)";
-  ctx.fill();
-
-  sweepAngle += 0.015;
-  if (sweepAngle > Math.PI * 2) sweepAngle -= Math.PI * 2;
 }
 
 function startRadarAnimation() {
   if (radarAnimFrame) return;
   const ctx = radarCanvas.getContext("2d");
-  const dpr = window.devicePixelRatio || 1;
-  const rect = radarCanvas.getBoundingClientRect();
-  radarCanvas.width = rect.width * dpr;
-  radarCanvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
+  let size = 0;
+  let grid;
 
-  function loop() {
-    drawRadar(ctx, rect.width, rect.height);
+  function loop(time) {
+    // Resize with the layout, so dots and rings stay aligned
+    if (radarCanvas.clientWidth !== size && radarCanvas.clientWidth > 0) {
+      const dpr = window.devicePixelRatio || 1;
+      size = radarCanvas.clientWidth;
+      radarCanvas.width = radarCanvas.height = size * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      grid = drawRadarGrid(size, dpr);
+      scheduleRender();
+    }
+    if (grid) drawRadarFrame(ctx, grid, size, (time * SWEEP_RADIANS_PER_MS) % (Math.PI * 2));
     radarAnimFrame = requestAnimationFrame(loop);
   }
-  loop();
+  radarAnimFrame = requestAnimationFrame(loop);
 }
 
 function stopRadarAnimation() {
@@ -269,7 +294,7 @@ function stopRadarAnimation() {
 function getActiveDevicesWithSignal() {
   return [...devices.values()]
     .filter((d) => d.status === "active" && (typeof d.rssiAvg === "number" || typeof d.rssi === "number"))
-    .sort((a, b) => (rssiToDistance(a.rssiAvg ?? a.rssi) ?? 999) - (rssiToDistance(b.rssiAvg ?? b.rssi) ?? 999));
+    .sort((a, b) => (estimateDistance(a) ?? 999) - (estimateDistance(b) ?? 999));
 }
 
 function renderProximity() {
@@ -282,7 +307,7 @@ function renderProximity() {
   }
 
   for (const device of active) {
-    const dist = rssiToDistance(device.rssiAvg ?? device.rssi);
+    const dist = estimateDistance(device);
     const rssi = device.rssiAvg ?? device.rssi;
     const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt";
     const icon = CATEGORY_ICONS[device.deviceType] || CATEGORY_ICONS.Unknown;
@@ -318,11 +343,11 @@ function renderRadar() {
     if (!activeKeys.has(key)) dot.remove();
   }
 
-  const maxDist = 12;
+  const size = radarDevices.clientWidth || 1;
+  const edgePct = (radarRadius(size) / size) * 100;
   for (const device of active) {
-    const dist = rssiToDistance(device.rssiAvg ?? device.rssi) ?? maxDist;
-    const clamped = Math.min(dist, maxDist);
-    const radiusPct = (clamped / maxDist) * 46;
+    const dist = estimateDistance(device);
+    const radiusPct = radarFraction(dist) * edgePct;
     const angle = (hashCode(device.key) % 360) * (Math.PI / 180);
     const cx = 50 + radiusPct * Math.cos(angle);
     const cy = 50 + radiusPct * Math.sin(angle);
@@ -345,7 +370,7 @@ function renderRadar() {
   // Sidebar list
   radarSidebar.innerHTML = "";
   for (const device of active) {
-    const dist = rssiToDistance(device.rssiAvg ?? device.rssi);
+    const dist = estimateDistance(device);
     const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "network" ? "net" : "bt";
     const div = document.createElement("div");
     div.className = "rsb-item";
@@ -368,15 +393,20 @@ function render() {
   const keepKeys = new Set(filtered.map((d) => d.key));
   for (const [key, tr] of rows.entries()) {
     if (!keepKeys.has(key)) tr.remove();
+    if (!devices.has(key)) rows.delete(key);
   }
 
-  const frag = document.createDocumentFragment();
+  // Walk the table alongside the sorted list and only move rows that are out of place
+  let cursor = rowsRoot.firstElementChild;
   for (const device of filtered) {
     const tr = rows.get(device.key) || createRow(device);
     patchRow(tr, device);
-    frag.appendChild(tr);
+    if (tr === cursor) {
+      cursor = cursor.nextElementSibling;
+    } else {
+      rowsRoot.insertBefore(tr, cursor);
+    }
   }
-  rowsRoot.appendChild(frag);
 }
 
 function scheduleRender() {
@@ -395,8 +425,6 @@ function handlePayload(payload) {
     for (const d of payload.updates || []) devices.set(d.key, d);
     for (const key of payload.removedKeys || []) {
       devices.delete(key);
-      const tr = rows.get(key);
-      if (tr) tr.remove();
     }
   }
   updateStats(payload.stats || {});

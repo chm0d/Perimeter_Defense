@@ -138,6 +138,20 @@ body { position: relative; overflow-x: hidden; }
   50% { opacity: 0.3; }
 }
 
+/* ---- Scanner alerts ---- */
+.scanner-alerts { display: grid; gap: 6px; }
+.scanner-alerts:empty { display: none; }
+
+.scanner-alert {
+  padding: 8px 14px;
+  border: 1px solid;
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+}
+
+.scanner-alert.degraded { color: var(--amber); background: var(--amber-dim); }
+.scanner-alert.failed { color: var(--red); background: var(--red-dim); }
+
 /* ---- Stat cards ---- */
 .cards {
   display: grid;

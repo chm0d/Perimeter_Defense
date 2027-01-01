@@ -8,11 +8,18 @@ import { scanBluetooth } from "./scanners/bluetooth";
 import { scanMock } from "./scanners/mock";
 import { scanNetwork } from "./scanners/network";
 import { scanWifi } from "./scanners/wifi";
-import type { DeltaPayload, ScannerState, SnapshotPayload } from "./types";
+import { startScanLoop } from "./scheduler";
+import type { DeltaPayload, Protocol, ScannerState, ScanResult, SnapshotPayload } from "./types";
+import { dashboardUrls } from "./utils/lan";
+import { isAllowedOrigin } from "./utils/origin";
 
 const app = express();
 const server = http.createServer(app);
-const wss = new WebSocketServer({ server, path: "/ws" });
+const wss = new WebSocketServer({
+  server,
+  path: "/ws",
+  verifyClient: ({ req }: { req: http.IncomingMessage }) => isAllowedOrigin(req.headers.origin, req.headers.host),
+});
 
 const registry = new DeviceRegistry({
   staleAfterMs: config.staleAfterMs,
@@ -66,64 +73,65 @@ function snapshotPayload(now = Date.now()): SnapshotPayload {
 }
 
 function emitDelta(keys: string[], removedKeys: string[], now: number): void {
-  if (keys.length === 0 && removedKeys.length === 0) {
+  if (wss.clients.size === 0) {
     return;
   }
 
-  const payload: DeltaPayload = {
+  broadcast({
     type: "delta",
     generatedAt: now,
     updates: registry.getByKeys(keys),
     removedKeys,
     stats: registry.getStats(now),
     scanners: scannerStates,
-  };
-  broadcast(payload);
+  });
 }
 
-async function scanOnce(): Promise<void> {
+type Scanner = () => Promise<{ devices: ScanResult[]; state: ScannerState }>;
+
+const scanners: Record<Protocol, Scanner> = {
+  wifi: () => scanWifi(),
+  bluetooth: () => scanBluetooth(Date.now(), config.bleScanDurationMs),
+  network: () => scanNetwork(),
+};
+
+function mockScanner(protocol: Protocol): Scanner {
+  return async () => {
+    const devices = scanMock(protocol);
+    return { devices, state: { protocol, source: "mock", healthy: true, lastCount: devices.length } };
+  };
+}
+
+function setScannerState(state: ScannerState): void {
+  scannerStates = scannerStates.map((current) => (current.protocol === state.protocol ? state : current));
+}
+
+async function scanAndPublish(scan: Scanner): Promise<void> {
+  const { devices, state } = await scan();
+  // Stamp with the finish time: scans take seconds, and devices were just seen.
   const now = Date.now();
+  setScannerState({ ...state, lastScanAt: now });
+  // Always publish, so scanner errors reach the UI even when no devices changed.
+  emitDelta(registry.ingest(devices, now), [], now);
+}
 
-  if (config.mockMode) {
-    const wifi = scanMock("wifi", now);
-    const bluetooth = scanMock("bluetooth", now);
-    const network = scanMock("network", now);
-    scannerStates = [
-      { protocol: "wifi", source: "mock", healthy: true, lastScanAt: now, lastCount: wifi.length },
-      { protocol: "bluetooth", source: "mock", healthy: true, lastScanAt: now, lastCount: bluetooth.length },
-      { protocol: "network", source: "mock", healthy: true, lastScanAt: now, lastCount: network.length },
-    ];
-
-    const changed = [...registry.ingest(wifi, now), ...registry.ingest(bluetooth, now), ...registry.ingest(network, now)];
-    const aged = registry.age(now);
-    const removed = registry.prune(now);
-    emitDelta([...new Set([...changed, ...aged])], removed, now);
-    return;
-  }
-
-  const [wifiResult, bluetoothResult, networkResult] = await Promise.all([
-    scanWifi(now),
-    scanBluetooth(now, config.bleScanDurationMs),
-    scanNetwork(now),
-  ]);
-  scannerStates = [wifiResult.state, bluetoothResult.state, networkResult.state];
-
-  const changed = [
-    ...registry.ingest(wifiResult.devices, now),
-    ...registry.ingest(bluetoothResult.devices, now),
-    ...registry.ingest(networkResult.devices, now),
-  ];
-  const aged = registry.age(now);
-  const removed = registry.prune(now);
-
-  emitDelta([...new Set([...changed, ...aged])], removed, now);
+function startScanner(protocol: Protocol): void {
+  const scan = config.mockMode ? mockScanner(protocol) : scanners[protocol];
+  startScanLoop(() => scanAndPublish(scan), config.scanIntervalMs, (error) => {
+    console.error(`${protocol} scan failed:`, error);
+    const now = Date.now();
+    setScannerState({ protocol, source: "error", healthy: false, lastScanAt: now, lastError: String(error), lastCount: 0 });
+    emitDelta([], [], now);
+  });
 }
 
 function ageOnlyTick(): void {
   const now = Date.now();
   const changed = registry.age(now);
   const removed = registry.prune(now);
-  emitDelta(changed, removed, now);
+  if (changed.length > 0 || removed.length > 0) {
+    emitDelta(changed, removed, now);
+  }
 }
 
 wss.on("connection", (socket) => {
@@ -137,18 +145,15 @@ wss.on("connection", (socket) => {
   });
 });
 
-server.listen(config.port, () => {
-  console.log(`Dashboard listening on http://localhost:${config.port}`);
+server.listen(config.port, config.host, () => {
+  console.log(`Dashboard listening on ${dashboardUrls(config.host, config.port).join(" and ")}`);
   if (config.mockMode) {
     console.log("Mock mode is active: scanning with synthetic nearby devices.");
   }
 
-  void scanOnce();
-  setInterval(() => {
-    void scanOnce();
-  }, config.scanIntervalMs);
-
-  setInterval(() => {
-    ageOnlyTick();
-  }, 1000);
+  // Independent loops, so fast scanners are not held up by slow ones.
+  startScanner("wifi");
+  startScanner("bluetooth");
+  startScanner("network");
+  setInterval(ageOnlyTick, 1000);
 });

@@ -31,6 +31,12 @@ describe("vendor lookup", () => {
   });
 
   test("returns undefined for unknown prefix", () => {
+    // Use a fixture so the result does not depend on a downloaded data/oui.tsv.
+    const dbPath = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "oui-db-")), "oui.tsv");
+    fs.writeFileSync(dbPath, "AABBCC\tContoso Wireless\n", "utf8");
+    process.env.OUI_DB_PATH = dbPath;
+    resetVendorCacheForTests();
+
     expect(lookupVendorByMac("00:00:00:11:22:33")).toBeUndefined();
   });
 });

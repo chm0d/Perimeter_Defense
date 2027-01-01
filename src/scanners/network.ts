@@ -15,6 +15,11 @@ function isMulticast(mac: string): boolean {
   return (firstOctet & 0x01) !== 0;
 }
 
+/** Locally administered: usually a randomized privacy address, so it has no real vendor. */
+function isPrivate(mac: string): boolean {
+  return (parseInt(mac.split(":")[0], 16) & 0x02) !== 0;
+}
+
 function isBroadcast(mac: string): boolean {
   return mac === "FF:FF:FF:FF:FF:FF";
 }
@@ -28,13 +33,15 @@ export function parseArpOutput(output: string, now = Date.now()): ScanResult[] {
   const results: ScanResult[] = [];
 
   for (const line of lines) {
-    // macOS format: ? (IP) at MAC on IFACE ifscope [ethernet]
+    // macOS: HOST (IP) at MAC on IFACE ifscope [ethernet]
+    // Linux: HOST (IP) at MAC [ether] on IFACE
+    // HOST is "?" when the address has no hostname.
     const match = line.match(
-      /\?\s+\(([^)]+)\)\s+at\s+([0-9a-fA-F:]+)\s+on\s+(\S+)/,
+      /^(\S+)\s+\(([^)]+)\)\s+at\s+([0-9a-fA-F:]+)\s+(?:\[\w+\]\s+)?on\s+(\S+)/,
     );
     if (!match) continue;
 
-    const [, ip, macRaw, iface] = match;
+    const [, host, ip, macRaw, iface] = match;
 
     const mac = normalizeMac(macRaw);
     if (isBroadcast(mac) || isZero(mac) || isMulticast(mac)) continue;
@@ -43,9 +50,9 @@ export function parseArpOutput(output: string, now = Date.now()): ScanResult[] {
       protocol: "network",
       id: mac,
       mac,
-      name: ip,
+      name: host === "?" ? ip : host,
       source: "arp",
-      metadata: { ip, interface: iface },
+      metadata: { ip, interface: iface, ...(isPrivate(mac) ? { privateMac: true } : {}) },
       seenAt: now,
     });
   }
@@ -53,11 +60,22 @@ export function parseArpOutput(output: string, now = Date.now()): ScanResult[] {
   return results;
 }
 
+/**
+ * macOS returns an empty table, without an error, to some programs. Seen with
+ * Homebrew's ad-hoc signed Node, while the officially signed build (nodejs.org, nvm) works. A connected Mac otherwise lists at least its own address.
+ */
+export function arpPermissionWarning(output: string, platform: string = process.platform): string | undefined {
+  return platform === "darwin" && output.trim() === ""
+    ? "the ARP table came back empty. macOS can hide it from Homebrew's Node; try Node from nodejs.org or nvm. Also check that your terminal is allowed in System Settings > Privacy & Security > Local Network."
+    : undefined;
+}
+
 export async function scanNetwork(
   now = Date.now(),
 ): Promise<{ devices: ScanResult[]; state: ScannerState }> {
   try {
-    const output = await runCommand("arp", ["-a"], 5000);
+    // -a resolves hostnames, which can hang on slow DNS; -an skips that.
+    const output = await runCommand("arp", ["-a"], 5000).catch(() => runCommand("arp", ["-an"], 5000));
     const devices = parseArpOutput(output, now);
     return {
       devices,
@@ -65,6 +83,7 @@ export async function scanNetwork(
         protocol: "network",
         source: "arp",
         healthy: true,
+        lastError: arpPermissionWarning(output),
         lastScanAt: now,
         lastCount: devices.length,
       },
