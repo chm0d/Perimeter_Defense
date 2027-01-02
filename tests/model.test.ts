@@ -48,6 +48,7 @@ describe("addresses within the page", () => {
   test("each screen has one, and the map is the start", () => {
     expect(parseRoute("")).toEqual({ tab: "router", section: "map" });
     expect(parseRoute("#health")).toEqual({ tab: "router", section: "health" });
+    expect(parseRoute("#firewall")).toEqual({ tab: "router", section: "firewall" });
     expect(parseRoute("#security")).toEqual({ tab: "security" });
     expect(parseRoute("#nonsense")).toEqual({ tab: "router", section: "map" });
   });

@@ -42,7 +42,7 @@ For development, `npm install` and then `npm run dev` runs it in the foreground.
 
 ## Screens
 
-- **Router:** a map of your network and what is around it, plus internet use, health and settings from an ASUS router if you connect one.
+- **Router:** a map of your network and what is around it, plus internet use, firewall activity, health and settings from an ASUS router if you connect one.
 - **Devices:** everything found, with filters and search.
 - **Radar:** what is in radio range and roughly how far away, as a radar and a list.
 - **Security:** things to check.
@@ -64,7 +64,8 @@ The Router tab then also shows internet traffic, router load, internet use per d
 - The password is stored in the macOS Keychain and sent over HTTPS, and only if the router's certificate is still the one seen at login.
 - Use per device and app comes from the router's Traffic Analyzer, if you have turned that on (it shares data with Trend Micro). Use, health and security settings are refreshed every five minutes.
 - Connection health lists devices that rejoined the main router's Wi-Fi 10 or more times in the last 24 hours. The log of other mesh units is not included.
-- It is signed in only while Internet use, Health and settings, or the page of a network device is open, and for a minute after. The map does not need it. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
+- **Firewall** shows the threats the router blocked, open connections per device, ports open to the internet, and which protections are on. Blocked threats come from AiProtection, if you have turned that on (it shares data with Trend Micro). Connections are refreshed about every 10 seconds and name the servers your devices talk to, so anyone you `router-share` with can see that.
+- It is signed in only while Internet use, Firewall, Health and settings, or the page of a network device is open, and for a minute after. The map does not need it. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
 
 ## Security alerts
 

@@ -42,7 +42,7 @@ export function flaggedAddresses(alerts) {
   return new Set(alerts.filter((alert) => alert.kind === "new-device").map((alert) => alert.id.replace("new-device ", "")));
 }
 
-const ROUTER_SECTIONS = ["map", "usage", "health"];
+const ROUTER_SECTIONS = ["map", "usage", "firewall", "health"];
 const START = { tab: "router", section: "map" };
 
 export const deviceLink = (key) => `#device/${encodeURIComponent(key)}`;

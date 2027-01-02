@@ -288,6 +288,7 @@ h3 { font-size: 0.95rem; font-weight: 500; }
 .device-title h2 { font-size: 1.3rem; font-weight: 600; }
 .device-title .icon { width: 48px; height: 48px; }
 .device-title .icon svg { width: 26px; height: 26px; }
+#deviceRouter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
 .facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 18px 24px; }
 .fact dt { font-size: 0.78rem; color: var(--text-dim); }
 .fact dd { margin: 3px 0 0; font-family: var(--font-mono); font-size: 0.85rem; line-height: 1.5; overflow-wrap: anywhere; }
@@ -695,6 +696,9 @@ tbody tr:hover { background: var(--surface-2); }
   .map-side h3, .map-side > ul > .map-note { padding-inline: 0; }
   .map-caption { text-align: left; }
   .device-title { flex-wrap: wrap; }
+  .compact th, .compact td { padding-inline: 6px; font-size: 0.72rem; }
+  .compact th { font-size: 0.6rem; letter-spacing: 0.02em; }
+  .compact td { overflow-wrap: anywhere; }
 }
 
 @media (prefers-reduced-motion: reduce) {

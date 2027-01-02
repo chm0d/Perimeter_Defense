@@ -1,8 +1,9 @@
 // The page about one device.
 import { $, el, redraw } from "./dom.js";
+import { table } from "./figures.js";
 import { icon } from "./icons.js";
 import { GROUPS, deviceFacts, displayName, iconFor, statusLabel } from "./model.js";
-import { formatBytes } from "./router.js";
+import { formatBytes, usageRows } from "./router.js";
 import { alertCard } from "./security.js";
 
 let shownKey;
@@ -11,6 +12,14 @@ let router;
 
 function factGrid(facts) {
   return el("dl", "facts", ...facts.map(([label, value]) => el("div", "fact", el("dt", "", label), el("dd", "", value))));
+}
+
+function appTable({ row, apps, appsError }) {
+  if (appsError) return [el("p", "note", `Could not get internet use by app: ${appsError}`)];
+  if (!apps) return []; // the router does not collect this
+  if (apps.length === 0) return [el("p", "note", "No internet use by app in the last 24 hours.")];
+  const rows = usageRows(apps, row.downBytes + row.upBytes);
+  return [table("Internet use by app, last 24 hours", ["Name", "Downloaded", "Uploaded", "Share"], rows)];
 }
 
 function routerFacts() {
@@ -24,7 +33,7 @@ function routerFacts() {
     ["Downloaded in 24 hours", formatBytes(row.downBytes)],
     ["Uploaded in 24 hours", formatBytes(row.upBytes)],
     ["Share of all internet use", row.share === undefined ? "-" : row.share > 0 && row.share < 1 ? "<1%" : `${Math.round(row.share)}%`],
-  ])];
+  ]), ...appTable(router)];
 }
 
 /** `lookUp` asks the router about a hardware address, and `changed` is called when it has answered. */
@@ -42,7 +51,7 @@ export function drawDevice(key, devices, alerts, lookUp, changed) {
   if (isNetwork && router === undefined && !lookUp.pending) {
     lookUp.pending = true;
     lookUp(device.mac)
-      .then((row) => ({ row }), (error) => ({ error: error.message }))
+      .catch((error) => ({ error: error.message }))
       .then((answer) => {
         lookUp.pending = false;
         if (shownKey === key) router = answer;

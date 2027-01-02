@@ -1,5 +1,8 @@
-import type { RouterDetails, RouterStatus } from "../types";
+import type { RouterDetails, RouterFirewall, RouterStatus } from "../types";
 import { type Endpoint, request } from "./connection";
+import {
+  FIREWALL_SETTINGS, type KnownDevices, type ThreatType, groupThreats, parseConnections, parseOpenPorts, parseProtections, parseThreats,
+} from "./firewall";
 import {
   NETWORK_SETTINGS, SECURITY_SETTINGS, cpuPercent, parseApps, parseClientNames, parseClients, parseHourly, parseNetworks,
   parseNodes, parsePorts, parseReconnects, parseSettings, parseTemperature, parseUptime, toNumber, trafficRate,
@@ -22,6 +25,8 @@ const USER_AGENT = "asusrouter-Android-DUTUtil-1.0.0.245";
 const SIGN_OUT_AFTER_IDLE_MS = 60_000;
 /** Collecting details takes dozens of requests. */
 const DETAILS_CACHE_MS = 5 * 60_000;
+/** Live, but it takes several requests. */
+const FIREWALL_CACHE_MS = 10_000;
 const MAX_USAGE_DEVICES = 100;
 
 const SIGN_IN_ERRORS: Record<string, string> = {
@@ -43,6 +48,8 @@ export class RouterMonitor {
   private pending?: Promise<RouterStatus>;
   private cachedDetails?: RouterDetails;
   private pendingDetails?: Promise<RouterDetails>;
+  private cachedFirewall?: RouterFirewall;
+  private pendingFirewall?: Promise<RouterFirewall>;
   private signingIn?: { account: RouterAccount; token: Promise<string> };
   private idleTimer?: NodeJS.Timeout;
 
@@ -73,6 +80,25 @@ export class RouterMonitor {
     return this.pendingDetails;
   }
 
+  /** What the firewall allows now and has blocked. */
+  async firewall(): Promise<RouterFirewall> {
+    const account = this.use();
+    if (this.cachedFirewall && Date.now() - this.cachedFirewall.generatedAt < FIREWALL_CACHE_MS) return this.cachedFirewall;
+    this.pendingFirewall ??= this.inSession(() => this.readFirewall(account))
+      .then((firewall) => (this.cachedFirewall = firewall))
+      .finally(() => (this.pendingFirewall = undefined));
+    return this.pendingFirewall;
+  }
+
+  /** What one device used in the last 24 hours, by app. Empty if the router does not collect this. */
+  async deviceApps(mac: string): Promise<RouterDetails["usage"]["apps"]> {
+    if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) throw new Error("That is not a hardware address.");
+    const { usage } = await this.details();
+    if (!usage.enabled) return [];
+    const account = this.use();
+    return parseApps(await this.inSession(() => this.getUsage(account, mac.toUpperCase(), "detail", Date.now())));
+  }
+
   /** Returns the account, and keeps the session open a little longer. */
   private use(): RouterAccount {
     clearTimeout(this.idleTimer);
@@ -88,6 +114,7 @@ export class RouterMonitor {
     this.token = undefined;
     this.cached = undefined;
     this.cachedDetails = undefined;
+    this.cachedFirewall = undefined;
     this.previous = undefined;
     if (!token) return;
     await request(token.account, { method: "GET", path: "/Logout.asp", headers: this.headers(token.value) }).catch(() => {});
@@ -211,9 +238,45 @@ export class RouterMonitor {
     };
   }
 
+  private async readFirewall(account: RouterAccount): Promise<RouterFirewall> {
+    const raw = parseJson(await this.ask(account, FIREWALL_SETTINGS.map((name) => `nvram_get(${name})`)));
+    const clientData = parseJson(await this.ask(account, ["get_clientlist()"]))?.get_clientlist;
+    const known: KnownDevices = new Map();
+    for (const [mac, name] of parseClientNames(clientData)) known.set(mac, { mac, name });
+    for (const { ip, mac, name } of parseClients(clientData, [])) if (ip) known.set(ip, { mac, name });
+
+    const readThreats = async (type: ThreatType) =>
+      parseThreats(await this.getPage(account, `/getIPSDetailEvent.asp?type=${type}&event=all`), type, known);
+    const threats = [await readThreats("mals"), await readThreats("cc"), await readThreats("vp")];
+    const connections = parseConnections(await this.getPage(account, "/Main_ConnStatus_Content.asp"), known);
+    const openPorts = parseOpenPorts(await this.getPage(account, "/Main_IPTStatus_Content.asp"), known);
+
+    const protections = parseProtections(raw);
+    const since = [raw?.wrs_mals_t, raw?.wrs_cc_t, raw?.wrs_vp_t].map(toNumber).filter((seconds) => seconds !== undefined && seconds > 0) as number[];
+    const missing: [string, boolean][] = [
+      ["protection settings", protections.every((protection) => protection.value === "Unknown")],
+      ["blocked threats", threats.includes(undefined)],
+      ["connections", connections === undefined],
+      ["open ports", openPorts === undefined],
+    ];
+    return {
+      generatedAt: Date.now(),
+      protections,
+      threats: threats.every((list) => list === undefined) ? undefined : groupThreats(threats.flatMap((list) => list ?? [])),
+      threatsSince: since.length > 0 ? Math.min(...since) * 1000 : undefined,
+      connections,
+      openPorts,
+      unavailable: missing.filter(([, isMissing]) => isMissing).map(([label]) => label),
+    };
+  }
+
+  /** The 24 hours before `now`, per hour or per app, for one device or "all". */
+  private getUsage(account: RouterAccount, client: string, mode: "hour" | "detail", now: number): Promise<string> {
+    return this.getPage(account, `/getWanTraffic.asp?client=${encodeURIComponent(client)}&mode=${mode}&dura=24&date=${Math.floor(now / 1000)}`);
+  }
+
   private async readUsage(account: RouterAccount, names: Map<string, string>, now: number): Promise<RouterDetails["usage"]> {
-    const ask = (client: string, mode: string) =>
-      this.getPage(account, `/getWanTraffic.asp?client=${encodeURIComponent(client)}&mode=${mode}&dura=24&date=${Math.floor(now / 1000)}`);
+    const ask = (client: string, mode: "hour" | "detail") => this.getUsage(account, client, mode, now);
     const total = parseHourly(await ask("all", "hour"));
     const apps = parseApps(await ask("all", "detail"));
     const devices: RouterDetails["usage"]["devices"] = [];

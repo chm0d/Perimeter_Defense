@@ -176,3 +176,52 @@ export interface RouterDetails {
   };
   unavailable: string[];
 }
+
+export interface FirewallProtection {
+  id: string;
+  label: string;
+  value: string;
+}
+
+/** Something the router blocked, with how often it did. */
+export interface FirewallThreat {
+  /** The latest time, in the router's own clock. */
+  at: string;
+  kind: string;
+  mac?: string;
+  /** Name of the device that asked for it, or its address if unknown. */
+  device: string;
+  target: string;
+  count: number;
+}
+
+export interface FirewallConnection {
+  mac?: string;
+  device: string;
+  target: string;
+  port?: number;
+  protocol: string;
+  answered: boolean;
+  count: number;
+}
+
+export interface FirewallPort {
+  port: string;
+  protocol: string;
+  openedBy: string;
+  mac?: string;
+  device: string;
+  localPort: string;
+}
+
+export interface RouterFirewall {
+  generatedAt: number;
+  protections: FirewallProtection[];
+  /** Undefined lists were not provided, which is not the same as empty. */
+  threats?: FirewallThreat[];
+  /** When the router started recording threats. */
+  threatsSince?: number;
+  connections?: FirewallConnection[];
+  openPorts?: FirewallPort[];
+  unavailable: string[];
+}

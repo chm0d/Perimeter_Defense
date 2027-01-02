@@ -68,7 +68,7 @@ test("parseCoreWlanJson handles 6GHz band", () => {
 
 - [ ] **Step 2: Run test to verify it passes (band comes from JSON, not bandFromChannel)**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: PASS (band is passed through from JSON)
 
 - [ ] **Step 3: Fix bandFromChannel to recognize 6GHz channels**
@@ -130,7 +130,7 @@ test("airport parser assigns 6GHz band for high channels", () => {
 
 - [ ] **Step 5: Run tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: ALL PASS
 
 - [ ] **Step 6: Commit**
@@ -168,7 +168,7 @@ Changes: `staleAfterMs` 15s→30s, `lostAfterMs` 45s→120s, `pruneLostAfterMs` 
 
 - [ ] **Step 2: Verify build**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx tsc --noEmit`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx tsc --noEmit`
 Expected: No errors
 
 - [ ] **Step 3: Commit**
@@ -215,7 +215,7 @@ No other changes needed — the function already returns `"Unknown"` at the end 
 
 - [ ] **Step 3: Verify build**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx tsc --noEmit`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx tsc --noEmit`
 Expected: No errors
 
 - [ ] **Step 4: Commit**
@@ -273,7 +273,7 @@ describe("network parser", () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: FAIL — `parseArpOutput` does not exist
 
 - [ ] **Step 3: Implement ARP scanner**
@@ -371,7 +371,7 @@ export async function scanNetwork(
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: ALL PASS
 
 - [ ] **Step 5: Commit**
@@ -488,7 +488,7 @@ scanner.outputJSON()
 
 - [ ] **Step 2: Verify Swift compilation**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && swiftc -O -framework CoreBluetooth scripts/ble-scan.swift -o scripts/ble-scan 2>&1`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && swiftc -O -framework CoreBluetooth scripts/ble-scan.swift -o scripts/ble-scan 2>&1`
 Expected: Compiles successfully (warnings OK)
 
 - [ ] **Step 3: Add compiled binary to .gitignore**
@@ -539,7 +539,7 @@ describe("BLE parser", () => {
 
 - [ ] **Step 2: Run test to verify it fails**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: FAIL — `parseBleJson` is not exported
 
 - [ ] **Step 3: Add `parseBleJson` function**
@@ -595,7 +595,7 @@ export function parseBleJson(output: string, now = Date.now()): ScanResult[] {
 
 - [ ] **Step 4: Run tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/parsers.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/parsers.test.ts`
 Expected: ALL PASS
 
 - [ ] **Step 5: Refactor `scanBluetooth` to merge all sources in parallel**
@@ -726,12 +726,12 @@ export async function scanBluetooth(
 
 - [ ] **Step 6: Verify build**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx tsc --noEmit`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx tsc --noEmit`
 Expected: No errors
 
 - [ ] **Step 7: Run all tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run`
 Expected: ALL PASS
 
 - [ ] **Step 8: Commit**
@@ -791,12 +791,12 @@ In the non-mock scan path, the call already uses `config.bleScanDurationMs` as s
 
 - [ ] **Step 3: Verify build**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx tsc --noEmit`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx tsc --noEmit`
 Expected: No errors
 
 - [ ] **Step 4: Run all tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run`
 Expected: ALL PASS
 
 - [ ] **Step 5: Commit**
@@ -906,7 +906,7 @@ const pClass = device.protocol === "wifi" ? "wifi" : device.protocol === "networ
 
 - [ ] **Step 4: Test manually in mock mode**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && MOCK_MODE=1 npx tsx src/server.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && MOCK_MODE=1 npx tsx src/server.ts`
 Open `http://localhost:4020`, verify the UI loads without errors and the Network tab appears.
 
 - [ ] **Step 5: Commit**
@@ -994,12 +994,12 @@ if (config.mockMode) {
 
 - [ ] **Step 3: Verify build and tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx tsc --noEmit && npx vitest run`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx tsc --noEmit && npx vitest run`
 Expected: No errors, ALL PASS
 
 - [ ] **Step 4: Test mock mode manually**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && MOCK_MODE=1 npx tsx src/server.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && MOCK_MODE=1 npx tsx src/server.ts`
 Open `http://localhost:4020` — verify network devices appear in the All Devices table and under the Network tab.
 
 - [ ] **Step 5: Commit**
@@ -1045,7 +1045,7 @@ test("ingests network protocol devices", () => {
 
 - [ ] **Step 2: Run tests**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npx vitest run tests/registry.test.ts`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npx vitest run tests/registry.test.ts`
 Expected: ALL PASS
 
 - [ ] **Step 3: Commit**
@@ -1061,12 +1061,12 @@ git commit -m "test: add registry test for network protocol devices"
 
 - [ ] **Step 1: Full build**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npm run build`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npm run build`
 Expected: Success, no errors
 
 - [ ] **Step 2: Full test suite**
 
-Run: `cd /Users/admin/Documents/claude_repo/wifi_scanner && npm test`
+Run: `cd /Users/admin/Repo/Perimeter_Defense && npm test`
 Expected: ALL PASS
 
 - [ ] **Step 3: Update .gitignore for compiled binaries**

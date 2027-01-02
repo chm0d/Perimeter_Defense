@@ -124,6 +124,12 @@ app.get("/api/router/details", (req, res) =>
   }),
 );
 
+app.get("/api/router/firewall", (req, res) => sendRouterData(req, res, () => router.firewall()));
+
+app.get("/api/router/devices/:mac/apps", (req, res) =>
+  sendRouterData(req, res, () => router.deviceApps(String(req.params.mac))),
+);
+
 /** Live connections whose viewer may see the router, and so alerts about its settings. */
 const routerViewers = new WeakSet<WebSocket>();
 

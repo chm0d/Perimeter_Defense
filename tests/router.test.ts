@@ -97,19 +97,28 @@ describe("router session", () => {
         if (req.url === "/ajax_coretmp.asp") return res.end('curr_cpuTemp = "63.5";');
         if (req.url?.startsWith("/getWanTraffic.asp")) {
           const query = new URL(req.url, "https://router").searchParams;
+          if (query.get("mode") === "detail" && query.get("client") !== "all") return res.end('array_statistics = [["Spotify", 2, 30], ["Zoom", 9, 40]];');
           if (query.get("mode") === "detail") return res.end('array_statistics = [["Netflix", 1, 50]];');
           return res.end(query.get("client") === "all" ? "array_statistics = [[10, 100]];" : "array_statistics = [[4, 60]];");
         }
+        if (req.url?.startsWith("/getIPSDetailEvent.asp")) {
+          return res.end(req.url.includes("type=mals") ? `data = '[["2026-08-02 13:28:37", "75", "A0:00:00:00:00:02", "bad.example"]]';` : "data = '[]';");
+        }
+        if (req.url === "/Main_ConnStatus_Content.asp") {
+          return res.end("<textarea wrap=off>Proto NATed Address Destination Address State\ntcp 192.168.50.9:5000 142.251.1.1:443 ESTABLISHED\n</textarea>");
+        }
+        if (req.url === "/Main_IPTStatus_Content.asp") return res.end("<html></html>");
         // Like the real router, treat a bare ";" as the end of the field
         const hook = new URLSearchParams(body.split(";")[0]).get("hook") ?? "";
         if (!hook.includes(";") && hook.includes("cpu_usage")) return res.end('{"cpu_usage":{}}');
         if (!hook.includes(";") && hook.includes("productid")) return res.end('{"productid":"XT9"}');
         if (hook.includes("syslog")) return res.end("no log");
+        if (hook.includes("fw_dos_x")) return res.end('{"fw_enable_x":"1","wrs_mals_t":"1747516658","wrs_vp_t":"0"}');
         if (hook.includes("fw_enable_x")) return res.end(JSON.stringify({ fw_enable_x: "0", bwdpi_db_enable: analyzer }));
         if (hook.includes("get_wan_lan_status")) return res.end('{"get_wan_lan_status":{"portSpeed":{"WAN 0":"G"}}}');
         if (sparse && /netdev|productid/.test(hook)) return res.end("{}");
         if (hook.includes("uptime")) return res.end('{"uptime":Fri(100 secs since boot)}');
-        if (hook.includes("get_clientlist")) return res.end('{"get_clientlist":{"A0:00:00:00:00:02":{"mac":"A0:00:00:00:00:02","name":"nas","isOnline":"1","isWL":"0"}}}');
+        if (hook.includes("get_clientlist")) return res.end('{"get_clientlist":{"A0:00:00:00:00:02":{"mac":"A0:00:00:00:00:02","name":"nas","ip":"192.168.50.9","isOnline":"1","isWL":"0"}}}');
         if (hook.includes("get_cfg_clientlist")) return res.end("broken {");
         if (hook.includes("netdev")) return res.end('{"cpu_usage":{"cpu1_total":"10","cpu1_usage":"1"},"memory_usage":{"mem_total":"1000","mem_used":"250"},"netdev":{"INTERNET_rx":"0x3e8","INTERNET_tx":"0x10"}}');
         return res.end('{"productid":"XT9","firmver":"3.0.0.4","buildno":"388","wan0_state_t":"2","wl0_ssid":"hub"}');
@@ -166,6 +175,38 @@ describe("router session", () => {
     expect(requests.join()).not.toContain("getWanTraffic");
   });
 
+  test("lists what one device used, by app", async () => {
+    const monitor = await monitorFor();
+    expect(await monitor.deviceApps("a0:00:00:00:00:02")).toEqual([
+      { name: "Zoom", downBytes: 40, upBytes: 9 },
+      { name: "Spotify", downBytes: 30, upBytes: 2 },
+    ]);
+    expect(requests.at(-1)).toContain("client=A0%3A00%3A00%3A00%3A00%3A02&mode=detail");
+    analyzer = "0";
+    expect(await (await monitorFor()).deviceApps("A0:00:00:00:00:02")).toEqual([]);
+  });
+
+  test("reports what the firewall blocked and lets through, by device name", async () => {
+    const monitor = await monitorFor();
+    const firewall = await monitor.firewall();
+    await monitor.firewall();
+    expect(requests.filter((r) => r.includes("ConnStatus"))).toHaveLength(1); // kept for a few seconds
+    expect(firewall).toMatchObject({
+      threats: [{ device: "nas", kind: "Phishing", target: "bad.example", count: 1 }],
+      threatsSince: 1_747_516_658_000,
+      connections: [{ device: "nas", target: "142.251.1.1", port: 443, count: 1 }],
+      unavailable: ["open ports"],
+    });
+    expect(firewall.openPorts).toBeUndefined();
+  });
+
+  test("sends the router nothing but a real hardware address", async () => {
+    const monitor = await monitorFor();
+    await expect(monitor.deviceApps("all")).rejects.toThrow(/address/);
+    await expect(monitor.deviceApps("A0:00:00:00:00:02&mode=x")).rejects.toThrow(/address/);
+    expect(requests).toEqual([]);
+  });
+
   test("status and details opened together share one sign-in", async () => {
     const monitor = await monitorFor();
     await Promise.all([monitor.status(), monitor.details()]);
@@ -176,7 +217,8 @@ describe("router session", () => {
     const monitor = await monitorFor();
     await monitor.status();
     await monitor.details();
-    expect(requests.every((r) => /^(POST \/(login|appGet)\.cgi |GET \/(getWanTraffic|ajax_coretmp)\.asp)/.test(r))).toBe(true);
+    await monitor.firewall();
+    expect(requests.every((r) => /^(POST \/(login|appGet)\.cgi |GET \/(getWanTraffic|ajax_coretmp|getIPSDetailEvent|Main_ConnStatus_Content|Main_IPTStatus_Content)\.asp)/.test(r))).toBe(true);
     expect(requests.join()).not.toMatch(/psk|passwd|apply/i);
   });
 

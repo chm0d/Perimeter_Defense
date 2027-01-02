@@ -1,14 +1,14 @@
 // The router's own figures. They are asked for only while they are shown, because that
 // keeps the dashboard signed in to the router.
 import { $, el, redraw } from "./dom.js";
-import { deviceLink } from "./model.js";
+import { deviceName, facts, longTable, section, table } from "./figures.js";
+import { drawFirewall } from "./firewall.js";
 
 const REFRESH_MS = 5000;
 // The router needs many requests for these, and the dashboard keeps them for five minutes
 const DETAILS_REFRESH_MS = 5 * 60 * 1000;
 const DETAILS_RETRY_MS = 30 * 1000;
 const MAX_APPS = 10;
-const MAX_DEVICES = 10;
 
 export function formatSpeed(bitsPerSecond) {
   if (typeof bitsPerSecond !== "number") return "-";
@@ -77,25 +77,10 @@ export function deviceRows(clients, usage) {
 
 const percent = (value) => (typeof value === "number" ? `${value}%` : "-");
 
-function table(title, headings, rows, count = ` (${rows.length})`) {
-  const head = el("tr", "", ...headings.map((heading) => el("th", "", heading)));
-  const body = rows.map((cells) => el("tr", "", ...cells.map((cell) => el("td", "", cell ?? "-"))));
-  return el(
-    "section",
-    "router-section",
-    el("h3", "", `${title}${count}`),
-    el("div", "router-table", el("table", headings.length <= 4 ? "compact" : "", el("thead", "", head), el("tbody", "", ...body))),
-  );
-}
-
 /** Our own Wi-Fi scan knows the real channel; the router only reports "auto". */
 function describeRadio(radio, devices) {
   const channel = devices.get(`wifi:${radio.bssid}`)?.channel;
   return channel ? `${radio.label} ch ${channel}` : radio.label;
-}
-
-function section(title, text) {
-  return el("section", "router-section", el("h3", "", title), el("p", "router-note", text));
 }
 
 function describePort(port) {
@@ -131,12 +116,6 @@ function shareBar(share) {
   return el("div", "signal-bar", el("div", "signal-bar-track", fill), text);
 }
 
-function facts(items) {
-  return el("div", "router-facts", ...items.map(([label, value]) =>
-    el("div", "router-fact", el("span", "card-label", label), el("strong", "", value)),
-  ));
-}
-
 function drawTraffic({ internet }) {
   return [facts([
     ["Internet", internet.connected === undefined ? "-" : internet.connected ? "Connected" : "Disconnected"],
@@ -158,25 +137,17 @@ function drawLoad(status, details) {
 }
 
 /** Connection and internet use of every device. */
-function drawClients(rows, usage, showAll, toggle, links) {
-  const shown = showAll ? rows : rows.slice(0, MAX_DEVICES);
-  const list = table(
-    usage ? "Devices and their internet use, last 24 hours" : "Connected devices",
+function drawClients(rows, usage, expanded, toggle, linked) {
+  return [longTable(
+    usage ? "Internet use by device, last 24 hours" : "Connected devices",
     ["Name", ...(usage ? ["Downloaded", "Uploaded", "Share"] : []), "Connection", "Link down / up"],
-    shown.map((row) => [
-      links.has(row.mac) ? Object.assign(el("a", "text-link", row.name), { href: links.get(row.mac) }) : row.name,
+    rows.map((row) => [
+      deviceName(row.mac, row.name, linked),
       ...(usage ? [formatBytes(row.downBytes), formatBytes(row.upBytes), shareBar(row.share)] : []),
       row.connection, row.linkSpeed || "-",
     ]),
-    ` (${rows.length})`,
-  );
-  if (rows.length > MAX_DEVICES) {
-    const button = el("button", "button", showAll ? "Show fewer" : `Show all ${rows.length}`);
-    button.type = "button";
-    button.addEventListener("click", toggle);
-    list.append(button);
-  }
-  return [list];
+    expanded, toggle,
+  )];
 }
 
 function drawApps({ enabled, total, apps }) {
@@ -200,7 +171,7 @@ async function getJson(path) {
   throw Object.assign(new Error(text), { forbidden: response.status === 403 });
 }
 
-/** Figures from the router, shown by section ("usage" or "health"), and looked up by device. */
+/** Figures from the router, shown by section ("usage", "firewall" or "health"), and looked up by device. */
 export function createRouterView(devices) {
   let shown;
   let timer;
@@ -209,20 +180,28 @@ export function createRouterView(devices) {
   let detailsDue = 0;
   let detailsError = "";
   let collecting;
-  let showAll = false;
+  let firewall;
+  const expanded = new Set();
+
+  function toggle(name) {
+    if (!expanded.delete(name)) expanded.add(name);
+    draw();
+  }
+
+  /** Addresses of the devices that have a page. */
+  const linked = () => new Set([...devices.values()].filter((device) => device.protocol === "network").map((device) => device.mac));
+
+  const figures = (section) => (section === "firewall" ? firewall : status);
 
   function draw() {
-    if (!status) return;
+    if (!shown || !figures(shown)) return;
+    if (shown === "firewall") return drawFirewall(firewall, linked(), expanded, toggle);
     const usage = details?.usage.enabled ? details.usage : undefined;
     if (shown === "usage") {
       const rows = deviceRows(status.clients, usage);
-      const links = new Map(rows.filter((row) => devices.has(`network:${row.mac}`)).map((row) => [row.mac, deviceLink(`network:${row.mac}`)]));
-      const toggle = () => {
-        showAll = !showAll;
-        draw();
-      };
+      const pages = linked();
       redraw($("routerTraffic"), status.internet, () => drawTraffic(status));
-      redraw($("routerClients"), [rows, showAll, [...links]], () => drawClients(rows, usage, showAll, toggle, links));
+      redraw($("routerClients"), [rows, expanded.has("clients"), [...pages]], () => drawClients(rows, usage, expanded.has("clients"), () => toggle("clients"), pages));
       if (details) redraw($("routerApps"), details.usage, () => drawApps(details.usage));
     } else {
       const nodes = status.nodes.map((node) => [
@@ -259,42 +238,59 @@ export function createRouterView(devices) {
     return collecting;
   }
 
-  function describeState() {
-    if (detailsError) return `Could not update usage, health and security settings: ${detailsError}`;
-    if (!details) return "Collecting usage, connection health and security settings...";
-    const missing = [...status.unavailable, ...details.unavailable];
+  function describeState(section) {
+    if (section !== "firewall" && detailsError) return `Could not update usage, health and security settings: ${detailsError}`;
+    if (section !== "firewall" && !details) return "Collecting usage, connection health and security settings...";
+    const missing = section === "firewall" ? firewall.unavailable : [...status.unavailable, ...details.unavailable];
     return missing.length > 0 ? `This router did not provide: ${missing.join(", ")}.` : "";
   }
 
   async function refresh() {
+    const section = shown;
+    clearTimeout(timer);
     let retry = true;
+    let message;
     try {
-      status = await getJson("/api/router");
-      loadDetails().then(draw, () => {}); // describeState reports failures
-      $("routerMessage").textContent = describeState();
+      if (section === "firewall") firewall = await getJson("/api/router/firewall");
+      else {
+        status = await getJson("/api/router");
+        loadDetails().then(draw, () => {}); // describeState reports failures
+      }
+      message = describeState(section);
     } catch (error) {
-      $("routerMessage").textContent = error.message;
+      message = error.message;
       retry = !error.forbidden; // that will not change while this page is open
     }
-    $("routerFigures").classList.toggle("hidden", !status);
+    if (shown !== section) return; // another section has taken over
+    $("routerMessage").textContent = message;
+    $("routerFigures").classList.toggle("hidden", !figures(section));
     draw();
     clearTimeout(timer);
-    if (shown && retry) timer = setTimeout(refresh, REFRESH_MS);
+    if (retry) timer = setTimeout(refresh, REFRESH_MS);
   }
 
   return {
     /** Starts showing a section, or stops asking the router when there is none. */
     show(section) {
-      const wasShown = shown;
       shown = section;
-      if (!section) clearTimeout(timer);
-      else if (wasShown) draw();
-      else refresh();
+      clearTimeout(timer);
+      if (!section) return;
+      $("routerFigures").classList.toggle("hidden", !figures(section));
+      $("routerMessage").textContent = figures(section) ? "" : "Asking the router...";
+      draw();
+      refresh();
     },
     async lookUp(mac) {
       const [body] = await Promise.all([getJson("/api/router"), loadDetails()]);
       status = body;
-      return deviceRows(status.clients, details.usage.enabled ? details.usage : undefined).find((row) => row.mac === mac);
+      const usage = details.usage.enabled ? details.usage : undefined;
+      const row = deviceRows(status.clients, usage).find((candidate) => candidate.mac === mac);
+      if (!row || !usage) return { row };
+      // Without the apps, the rest is still worth showing
+      return getJson(`/api/router/devices/${encodeURIComponent(mac)}/apps`).then(
+        (apps) => ({ row, apps }),
+        (error) => ({ row, appsError: error.message }),
+      );
     },
   };
 }
