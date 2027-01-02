@@ -1,4 +1,4 @@
-// Sets up or removes the router connection. Run through ./radioscope router-login.
+// Sets up or removes the router connection. Run through ./perimeter-defense router-login.
 import { createInterface } from "node:readline/promises";
 import { config } from "../config";
 import { defaultGateway } from "../security/gateway";

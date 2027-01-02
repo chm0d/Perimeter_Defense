@@ -20,7 +20,7 @@ export function estimateDistance(device) {
   return Math.pow(10, (referenceDbm(device) - rssi) / (10 * PATH_LOSS_EXPONENT));
 }
 
-/** Position from the radar's centre (0) to its outer ring (1). */
+/** Position from the radar's centre (0) to its outer ring (1). Most devices are near, so they get more room. */
 export function radarFraction(meters) {
-  return Math.min(meters, RADAR_MAX_METERS) / RADAR_MAX_METERS;
+  return Math.sqrt(Math.min(meters, RADAR_MAX_METERS) / RADAR_MAX_METERS);
 }

@@ -76,7 +76,7 @@ fi
 
 # --- Stop a previous instance of this dashboard ---
 export PORT="${PORT:-4020}"
-"$DIR/radioscope" stop || exit 1
+"$DIR/perimeter-defense" stop || exit 1
 
 # --- Start server ---
 echo ""
