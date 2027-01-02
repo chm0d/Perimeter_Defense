@@ -126,6 +126,8 @@ app.get("/api/router/details", (req, res) =>
 
 app.get("/api/router/firewall", (req, res) => sendRouterData(req, res, () => router.firewall()));
 
+app.get("/api/router/packets", (req, res) => sendRouterData(req, res, () => router.packets()));
+
 app.get("/api/router/devices/:mac/apps", (req, res) =>
   sendRouterData(req, res, () => router.deviceApps(String(req.params.mac))),
 );

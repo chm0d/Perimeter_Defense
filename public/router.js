@@ -3,6 +3,7 @@
 import { $, el, redraw } from "./dom.js";
 import { deviceName, facts, longTable, section, table } from "./figures.js";
 import { drawFirewall } from "./firewall.js";
+import { drawPackets } from "./packets.js";
 
 const REFRESH_MS = 5000;
 // The router needs many requests for these, and the dashboard keeps them for five minutes
@@ -171,7 +172,13 @@ async function getJson(path) {
   throw Object.assign(new Error(text), { forbidden: response.status === 403 });
 }
 
-/** Figures from the router, shown by section ("usage", "firewall" or "health"), and looked up by device. */
+/** Sections with one answer of their own, refreshed while shown. */
+const LIVE_SECTIONS = {
+  firewall: { path: "/api/router/firewall", draw: drawFirewall },
+  packets: { path: "/api/router/packets", draw: drawPackets },
+};
+
+/** Figures from the router, shown by section ("usage", "firewall", "packets" or "health"), and looked up by device. */
 export function createRouterView(devices) {
   let shown;
   let timer;
@@ -180,7 +187,8 @@ export function createRouterView(devices) {
   let detailsDue = 0;
   let detailsError = "";
   let collecting;
-  let firewall;
+  /** The latest answer for each of LIVE_SECTIONS. */
+  const live = {};
   const expanded = new Set();
 
   function toggle(name) {
@@ -191,11 +199,11 @@ export function createRouterView(devices) {
   /** Addresses of the devices that have a page. */
   const linked = () => new Set([...devices.values()].filter((device) => device.protocol === "network").map((device) => device.mac));
 
-  const figures = (section) => (section === "firewall" ? firewall : status);
+  const figures = (section) => (LIVE_SECTIONS[section] ? live[section] : status);
 
   function draw() {
     if (!shown || !figures(shown)) return;
-    if (shown === "firewall") return drawFirewall(firewall, linked(), expanded, toggle);
+    if (live[shown]) return LIVE_SECTIONS[shown].draw(live[shown], linked(), expanded, toggle);
     const usage = details?.usage.enabled ? details.usage : undefined;
     if (shown === "usage") {
       const rows = deviceRows(status.clients, usage);
@@ -239,9 +247,9 @@ export function createRouterView(devices) {
   }
 
   function describeState(section) {
-    if (section !== "firewall" && detailsError) return `Could not update usage, health and security settings: ${detailsError}`;
-    if (section !== "firewall" && !details) return "Collecting usage, connection health and security settings...";
-    const missing = section === "firewall" ? firewall.unavailable : [...status.unavailable, ...details.unavailable];
+    if (!live[section] && detailsError) return `Could not update usage, health and security settings: ${detailsError}`;
+    if (!live[section] && !details) return "Collecting usage, connection health and security settings...";
+    const missing = live[section] ? live[section].unavailable : [...status.unavailable, ...details.unavailable];
     return missing.length > 0 ? `This router did not provide: ${missing.join(", ")}.` : "";
   }
 
@@ -251,7 +259,7 @@ export function createRouterView(devices) {
     let retry = true;
     let message;
     try {
-      if (section === "firewall") firewall = await getJson("/api/router/firewall");
+      if (LIVE_SECTIONS[section]) live[section] = await getJson(LIVE_SECTIONS[section].path);
       else {
         status = await getJson("/api/router");
         loadDetails().then(draw, () => {}); // describeState reports failures

@@ -3,7 +3,8 @@ import { $, el, redraw } from "./dom.js";
 import { deviceName, facts, longTable, section, table } from "./figures.js";
 
 const SERVICES = {
-  22: "SSH", 53: "DNS", 80: "Web (HTTP)", 123: "Clock (NTP)", 443: "Web (HTTPS)", 853: "DNS (encrypted)", 993: "Mail",
+  21: "FTP", 22: "SSH", 23: "Telnet", 25: "Mail", 53: "DNS", 80: "Web (HTTP)", 123: "Clock (NTP)", 443: "Web (HTTPS)", 445: "Windows file sharing", 853: "DNS (encrypted)", 993: "Mail",
+  1433: "SQL Server", 3306: "MySQL", 3389: "Remote Desktop", 5060: "Internet calls (SIP)", 5900: "Screen sharing (VNC)",
   5222: "Messaging", 5223: "Apple notifications", 5228: "Google notifications", 8883: "Smart home (MQTT)",
 };
 

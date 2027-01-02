@@ -327,6 +327,7 @@ h3 { font-size: 0.95rem; font-weight: 500; }
   cursor: pointer;
 }
 .filters a { padding: 7px 16px; text-decoration: none; }
+#subtabs { flex-wrap: wrap; }
 .filters button:hover, .filters a:hover { color: var(--text); }
 .filters button[aria-pressed="true"], .filters a[aria-current] { background: var(--green-dim); color: var(--green); }
 .filters span { opacity: 0.7; }

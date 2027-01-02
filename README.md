@@ -42,7 +42,7 @@ For development, `npm install` and then `npm run dev` runs it in the foreground.
 
 ## Screens
 
-- **Router:** a map of your network and what is around it, plus internet use, firewall activity, health and settings from an ASUS router if you connect one.
+- **Router:** a map of your network and what is around it, plus internet use, firewall activity, a packet log, health and settings from an ASUS router if you connect one.
 - **Devices:** everything found, with filters and search.
 - **Radar:** what is in radio range and roughly how far away, as a radar and a list.
 - **Security:** things to check.
@@ -65,7 +65,8 @@ The Router tab then also shows internet traffic, router load, internet use per d
 - Use per device and app comes from the router's Traffic Analyzer, if you have turned that on (it shares data with Trend Micro). Use, health and security settings are refreshed every five minutes.
 - Connection health lists devices that rejoined the main router's Wi-Fi 10 or more times in the last 24 hours. The log of other mesh units is not included.
 - **Firewall** shows the threats the router blocked, open connections per device, ports open to the internet, and which protections are on. Blocked threats come from AiProtection, if you have turned that on (it shares data with Trend Micro). Connections are refreshed about every 10 seconds and name the servers your devices talk to, so anyone you `router-share` with can see that.
-- It is signed in only while Internet use, Firewall, Health and settings, or the page of a network device is open, and for a minute after. The map does not need it. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
+- **Packet log** shows who tried to reach your network from the internet, on which ports, and the latest packets the router dropped or allowed. Turn it on in the router under Firewall > General > Logged packets type. It goes back as far as the router's system log, which fills up faster when allowed packets are logged too. That also shortens the 24 hours that Connection health looks at.
+- It is signed in only while Internet use, Firewall, Packet log, Health and settings, or the page of a network device is open, and for a minute after. The map does not need it. Some firmware allows one administrator at a time, so this can sign you out of the router's own page or app.
 
 ## Security alerts
 

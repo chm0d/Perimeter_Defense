@@ -3,7 +3,7 @@ import type { FirewallConnection, FirewallPort, FirewallProtection, FirewallThre
 // Like the rest of the router's answers these formats are undocumented, so anything
 // unrecognised is reported as unknown instead of as "nothing happened".
 
-/** Devices by hardware address and by IP address. */
+/** Devices by hardware address and by IP address. The router itself has a name only. */
 export type KnownDevices = Map<string, { mac: string; name: string }>;
 export type ThreatType = "mals" | "vp" | "cc";
 type ThreatEvent = Omit<FirewallThreat, "count">;
@@ -21,9 +21,10 @@ const CATEGORIES: Record<string, string> = {
   "92": "Malicious domain", "94": "Scam", "95": "Ransomware",
 };
 
-const identify = (address: string, known: KnownDevices) => {
+export const identify = (address: string, known: KnownDevices): { mac?: string; device: string } => {
   const device = known.get(address.toUpperCase());
-  return device ? { mac: device.mac, device: device.name } : { device: address };
+  if (!device) return { device: address };
+  return device.mac ? { mac: device.mac, device: device.name } : { device: device.name };
 };
 
 /** Events of one kind: sites (mals), infected devices calling out (cc) or intrusions (vp). */

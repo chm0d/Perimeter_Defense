@@ -49,6 +49,7 @@ describe("addresses within the page", () => {
     expect(parseRoute("")).toEqual({ tab: "router", section: "map" });
     expect(parseRoute("#health")).toEqual({ tab: "router", section: "health" });
     expect(parseRoute("#firewall")).toEqual({ tab: "router", section: "firewall" });
+    expect(parseRoute("#packets")).toEqual({ tab: "router", section: "packets" });
     expect(parseRoute("#security")).toEqual({ tab: "security" });
     expect(parseRoute("#nonsense")).toEqual({ tab: "router", section: "map" });
   });

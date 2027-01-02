@@ -225,3 +225,35 @@ export interface RouterFirewall {
   openPorts?: FirewallPort[];
   unavailable: string[];
 }
+
+/** A reply belongs to a connection that has already ended; it is not someone trying to get in. */
+export type PacketKind = "attempt" | "ping" | "reply" | "other";
+
+export interface LoggedPacket {
+  /** In the router's own clock, without the year. */
+  at: string;
+  dropped: boolean;
+  kind: PacketKind;
+  protocol: string;
+  port?: number;
+  from: string;
+  fromMac?: string;
+  to: string;
+  toMac?: string;
+}
+
+/** What the firewall did with individual packets, as far back as the router's log goes. */
+export interface RouterPackets {
+  generatedAt: number;
+  /** Which packets the router logs: none, drop, accept or both. */
+  logging?: string;
+  since?: string;
+  dropped: number;
+  allowed: number;
+  /** Dropped packets from the internet that tried to start something. */
+  attempts: number;
+  sources: { address: string; count: number; ports: number; lastAt: string }[];
+  ports: { protocol: string; port?: number; count: number; sources: number }[];
+  latest: LoggedPacket[];
+  unavailable: string[];
+}

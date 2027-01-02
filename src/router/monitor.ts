@@ -1,8 +1,9 @@
-import type { RouterDetails, RouterFirewall, RouterStatus } from "../types";
+import type { RouterDetails, RouterFirewall, RouterPackets, RouterStatus } from "../types";
 import { type Endpoint, request } from "./connection";
 import {
   FIREWALL_SETTINGS, type KnownDevices, type ThreatType, groupThreats, parseConnections, parseOpenPorts, parseProtections, parseThreats,
 } from "./firewall";
+import { parsePackets } from "./packets";
 import {
   NETWORK_SETTINGS, SECURITY_SETTINGS, cpuPercent, parseApps, parseClientNames, parseClients, parseHourly, parseNetworks,
   parseNodes, parsePorts, parseReconnects, parseSettings, parseTemperature, parseUptime, toNumber, trafficRate,
@@ -28,6 +29,7 @@ const DETAILS_CACHE_MS = 5 * 60_000;
 /** Live, but it takes several requests. */
 const FIREWALL_CACHE_MS = 10_000;
 const MAX_USAGE_DEVICES = 100;
+const SYSTEM_LOG = 'nvram_dump("syslog.log","syslog.sh")';
 
 const SIGN_IN_ERRORS: Record<string, string> = {
   "3": "The router rejected the username or password.",
@@ -50,6 +52,8 @@ export class RouterMonitor {
   private pendingDetails?: Promise<RouterDetails>;
   private cachedFirewall?: RouterFirewall;
   private pendingFirewall?: Promise<RouterFirewall>;
+  private cachedPackets?: RouterPackets;
+  private pendingPackets?: Promise<RouterPackets>;
   private signingIn?: { account: RouterAccount; token: Promise<string> };
   private idleTimer?: NodeJS.Timeout;
 
@@ -90,6 +94,16 @@ export class RouterMonitor {
     return this.pendingFirewall;
   }
 
+  /** The log of individual packets, if the router keeps one. */
+  async packets(): Promise<RouterPackets> {
+    const account = this.use();
+    if (this.cachedPackets && Date.now() - this.cachedPackets.generatedAt < FIREWALL_CACHE_MS) return this.cachedPackets;
+    this.pendingPackets ??= this.inSession(() => this.readPackets(account))
+      .then((packets) => (this.cachedPackets = packets))
+      .finally(() => (this.pendingPackets = undefined));
+    return this.pendingPackets;
+  }
+
   /** What one device used in the last 24 hours, by app. Empty if the router does not collect this. */
   async deviceApps(mac: string): Promise<RouterDetails["usage"]["apps"]> {
     if (!/^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(mac)) throw new Error("That is not a hardware address.");
@@ -115,6 +129,7 @@ export class RouterMonitor {
     this.cached = undefined;
     this.cachedDetails = undefined;
     this.cachedFirewall = undefined;
+    this.cachedPackets = undefined;
     this.previous = undefined;
     if (!token) return;
     await request(token.account, { method: "GET", path: "/Logout.asp", headers: this.headers(token.value) }).catch(() => {});
@@ -214,7 +229,7 @@ export class RouterMonitor {
     const ports = parsePorts(parseJson(await this.ask(account, ["get_wan_lan_status()"]))?.get_wan_lan_status);
     const temperatureC = parseTemperature(await this.getPage(account, "/ajax_coretmp.asp"));
     const names = parseClientNames(parseJson(await this.ask(account, ["get_clientlist()"]))?.get_clientlist);
-    const reconnects = parseReconnects(await this.ask(account, ['nvram_dump("syslog.log","syslog.sh")']), now);
+    const reconnects = parseReconnects(await this.ask(account, [SYSTEM_LOG]), now);
     const analyzer = raw?.bwdpi_db_enable;
     const usage = analyzer === "1"
       ? await this.readUsage(account, names, now)
@@ -238,12 +253,33 @@ export class RouterMonitor {
     };
   }
 
-  private async readFirewall(account: RouterAccount): Promise<RouterFirewall> {
-    const raw = parseJson(await this.ask(account, FIREWALL_SETTINGS.map((name) => `nvram_get(${name})`)));
+  private async readKnownDevices(account: RouterAccount): Promise<KnownDevices> {
     const clientData = parseJson(await this.ask(account, ["get_clientlist()"]))?.get_clientlist;
     const known: KnownDevices = new Map();
     for (const [mac, name] of parseClientNames(clientData)) known.set(mac, { mac, name });
     for (const { ip, mac, name } of parseClients(clientData, [])) if (ip) known.set(ip, { mac, name });
+    return known;
+  }
+
+  private async readPackets(account: RouterAccount): Promise<RouterPackets> {
+    const raw = parseJson(await this.ask(account, ["nvram_get(fw_log_x)", "nvram_get(wan0_ipaddr)"]));
+    const known = await this.readKnownDevices(account);
+    for (const address of [raw?.wan0_ipaddr, account.host]) {
+      if (typeof address === "string" && address) known.set(address, { mac: "", name: "Your router" });
+    }
+    const packets = parsePackets(await this.ask(account, [SYSTEM_LOG]), known);
+    const logging = raw?.fw_log_x;
+    return {
+      generatedAt: Date.now(),
+      logging: typeof logging === "string" && logging ? logging : undefined,
+      ...(packets ?? { dropped: 0, allowed: 0, attempts: 0, sources: [], ports: [], latest: [] }),
+      unavailable: packets ? [] : ["packet log"],
+    };
+  }
+
+  private async readFirewall(account: RouterAccount): Promise<RouterFirewall> {
+    const raw = parseJson(await this.ask(account, FIREWALL_SETTINGS.map((name) => `nvram_get(${name})`)));
+    const known = await this.readKnownDevices(account);
 
     const readThreats = async (type: ThreatType) =>
       parseThreats(await this.getPage(account, `/getIPSDetailEvent.asp?type=${type}&event=all`), type, known);

@@ -75,6 +75,7 @@ describe("router session", () => {
   let requests: string[];
   let sparse: boolean;
   let analyzer: string;
+  let syslog: string;
   const PASSWORD = "p@ss&word=1";
 
   beforeAll(async () => {
@@ -112,7 +113,8 @@ describe("router session", () => {
         const hook = new URLSearchParams(body.split(";")[0]).get("hook") ?? "";
         if (!hook.includes(";") && hook.includes("cpu_usage")) return res.end('{"cpu_usage":{}}');
         if (!hook.includes(";") && hook.includes("productid")) return res.end('{"productid":"XT9"}');
-        if (hook.includes("syslog")) return res.end("no log");
+        if (hook.includes("syslog")) return res.end(syslog);
+        if (hook.includes("fw_log_x") && hook.includes("wan0_ipaddr")) return res.end('{"fw_log_x":"both","wan0_ipaddr":"198.51.100.1"}');
         if (hook.includes("fw_dos_x")) return res.end('{"fw_enable_x":"1","wrs_mals_t":"1747516658","wrs_vp_t":"0"}');
         if (hook.includes("fw_enable_x")) return res.end(JSON.stringify({ fw_enable_x: "0", bwdpi_db_enable: analyzer }));
         if (hook.includes("get_wan_lan_status")) return res.end('{"get_wan_lan_status":{"portSpeed":{"WAN 0":"G"}}}');
@@ -128,7 +130,7 @@ describe("router session", () => {
     port = (server.address() as AddressInfo).port;
   });
   afterAll(() => void server.close());
-  beforeEach(() => { logins = 0; logouts = 0; token = ""; requests = []; sparse = false; analyzer = "1"; });
+  beforeEach(() => { logins = 0; logouts = 0; token = ""; requests = []; sparse = false; analyzer = "1"; syslog = "no log"; });
 
   const monitorFor = async (password = PASSWORD, fingerprint?: string) => {
     const account = { host: "127.0.0.1", port, username: "admin", fingerprint: fingerprint ?? (await readFingerprint("127.0.0.1", port)) };
@@ -200,6 +202,14 @@ describe("router session", () => {
     expect(firewall.openPorts).toBeUndefined();
   });
 
+  test("reports the packet log, without the router's own internet address", async () => {
+    expect(await (await monitorFor()).packets()).toMatchObject({ logging: "both", latest: [], unavailable: ["packet log"] });
+    syslog = "Jan  1 10:00:00 kernel: DROP IN=eth0 OUT= MAC=00 SRC=203.0.113.5 DST=198.51.100.1 LEN=40 PROTO=TCP SPT=1 DPT=23 RES=0x00 SYN URGP=0 ";
+    const packets = await (await monitorFor()).packets();
+    expect(packets).toMatchObject({ attempts: 1, latest: [{ from: "203.0.113.5", to: "Your router", port: 23 }], unavailable: [] });
+    expect(JSON.stringify(packets)).not.toContain("198.51.100.1");
+  });
+
   test("sends the router nothing but a real hardware address", async () => {
     const monitor = await monitorFor();
     await expect(monitor.deviceApps("all")).rejects.toThrow(/address/);
@@ -218,6 +228,7 @@ describe("router session", () => {
     await monitor.status();
     await monitor.details();
     await monitor.firewall();
+    await monitor.packets();
     expect(requests.every((r) => /^(POST \/(login|appGet)\.cgi |GET \/(getWanTraffic|ajax_coretmp|getIPSDetailEvent|Main_ConnStatus_Content|Main_IPTStatus_Content)\.asp)/.test(r))).toBe(true);
     expect(requests.join()).not.toMatch(/psk|passwd|apply/i);
   });
